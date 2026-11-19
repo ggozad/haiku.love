@@ -1,10 +1,16 @@
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 import yaml
-from pydantic_ai import ModelMessage, ModelResponse, ToolCallPart, UserPromptPart
+from pydantic_ai import (
+    ModelMessage,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    UserPromptPart,
+)
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_monty import AsyncMonty
@@ -267,3 +273,50 @@ async def test_run_finishes_no_file_when_a_case_has_no_row(
         )
 
     assert not [p for p in tmp_path.iterdir() if not p.name.endswith(".partial.jsonl")]
+
+
+def sequence(*apps: dict[str, Any]) -> FunctionModel:
+    """Answers each request with the next app, through the output tool or as text."""
+    sent: list[int] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        app = apps[min(len(sent), len(apps) - 1)]
+        sent.append(1)
+        if info.output_tools:
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, app)])
+        return ModelResponse(parts=[TextPart(json.dumps(app))])
+
+    return FunctionModel(respond)
+
+
+@pytest.mark.parametrize("output", ["tool", "native"])
+async def test_a_recovered_build_records_its_retry_and_errors(
+    pool: AsyncMonty, output: Literal["tool", "native"]
+):
+    good = reference(counter())
+    broken = {**good, "handlers": {}}
+
+    result = await outcome(
+        builder(sequence(broken, good), output=output), pool, counter()
+    )
+
+    assert result.app is not None
+    assert result.retries == 1
+    assert len(result.retry_errors) == 1
+    assert "action 'increment' has no handler" in result.retry_errors[0]
+
+
+@pytest.mark.parametrize("output", ["tool", "native"])
+async def test_an_exhausted_build_records_every_retry(
+    pool: AsyncMonty, output: Literal["tool", "native"]
+):
+    broken = {**reference(counter()), "handlers": {"increment": 1}}
+
+    result = await outcome(
+        builder(sequence(broken), retries=2, output=output), pool, counter()
+    )
+
+    assert result.failure is not None and result.failure.kind == "invalid"
+    assert result.retries == 2
+    assert all("increment" in error for error in result.retry_errors)
+    assert len(result.retry_errors) == 2

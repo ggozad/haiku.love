@@ -169,8 +169,9 @@ uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baselin
 - Rows go to `evals/results/<model>.<run id>.partial.jsonl` as cases finish,
   renamed to `.jsonl` when the run ends. A run without a row for every case
   raises `Incomplete` and leaves the `.partial` file. Each row carries the case `id`, the
-  case `fingerprint`, the scores, the app, the final state, request, retry and
-  token counts, and the run metadata: `git_sha`, `git_dirty`, `config_hash`,
+  case `fingerprint`, the scores, the app, the final state, request and token
+  counts, the retries with `retry_errors` (what each retry sent back to the
+  model, from a retried output tool call or a native-output retry), and the run metadata: `git_sha`, `git_dirty`, `config_hash`,
   `model`, `model_id`, `output`, `limit`. `evals/results/` is not committed.
 - `evals.pair` pairs two finished runs on case id and labels each arm
   `model/output`. It refuses a `.partial` file, a file without `output` in its

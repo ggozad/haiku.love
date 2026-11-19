@@ -16,15 +16,18 @@ import sys
 import time
 import urllib.request
 import uuid
+import warnings
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
+from a2ui.core.resolution import MissingDataBindingWarning
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict
 from pydantic_ai import (
     Agent,
     ModelResponse,
+    RetryFeedbackPart,
     ToolReturnPart,
     UnexpectedModelBehavior,
     capture_run_messages,
@@ -86,6 +89,7 @@ class Outcome(BaseModel):
     files: dict[str, str] = {}
     requests: int = 0
     retries: int = 0
+    retry_errors: list[str] = []
     input_tokens: int = 0
     output_tokens: int = 0
     duration: float = 0.0
@@ -113,11 +117,14 @@ async def outcome(
             result.failure = BuildFailed(kind="error", message=repr(error))
     responses = [m for m in messages if isinstance(m, ModelResponse)]
     result.requests = len(responses)
-    result.retries = sum(
-        isinstance(part, ToolReturnPart) and part.outcome == "retried"
+    result.retry_errors = [
+        part.content if isinstance(part.content, str) else json.dumps(part.content)
         for message in messages
         for part in message.parts
-    )
+        if (isinstance(part, ToolReturnPart) and part.outcome == "retried")
+        or isinstance(part, RetryFeedbackPart)
+    ]
+    result.retries = len(result.retry_errors)
     result.input_tokens = sum(r.usage.input_tokens for r in responses)
     result.output_tokens = sum(r.usage.output_tokens for r in responses)
     if result.app is not None:
@@ -272,6 +279,8 @@ async def main(argv: list[str]) -> None:  # pragma: no cover - needs a real mode
     args = parser.parse_args(argv)
 
     load_dotenv()
+    # A binding to a path the data model does not hold yet is normal before a fill.
+    warnings.filterwarnings("ignore", category=MissingDataBindingWarning)
     if not args.no_telemetry and not configure_logfire():
         sys.exit("No Logfire token: set LOGFIRE_TOKEN or pass --no-telemetry.")
     config = load_config().models[args.model]
