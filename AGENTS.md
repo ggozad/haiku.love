@@ -33,7 +33,8 @@ haiku/                   # NO __init__.py (implicit namespace package)
 evals/
 ├── cases.yaml           # the build eval's cases: description, grants, fixture, script, expected state and files
 ├── reference/           # a hand-written app per case; tests/test_evals.py proves each passes its case
-└── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
+├── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
+└── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
 haiku.love.yaml          # the models: qwen (gpu-box), gemma (local Ollama)
 tests/apps/              # hand-written apps with a script and the expected state; the browser runtime runs them too
 ```
@@ -144,6 +145,7 @@ Each entry is the trap and what to do.
 
 ```bash
 uv run python -m evals.build --model qwen [--limit N] [--concurrency N] [--no-telemetry]
+uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baseline>.jsonl
 ```
 
 - Ask Yiorgis before a run, and tell the `evaluations` Claude session the
@@ -164,6 +166,9 @@ uv run python -m evals.build --model qwen [--limit N] [--concurrency N] [--no-te
   case `fingerprint`, the scores, the app, the final state, request, retry and
   token counts, and the run metadata: `git_sha`, `git_dirty`, `config_hash`,
   `model`, `model_id`, `limit`. `evals/results/` is not committed.
+- `evals.pair` pairs two finished runs on case id. It refuses a `.partial`
+  file, a file holding a case twice, and a shared case whose fingerprint
+  differs. It compares the shared cases and names the ones in one file only.
 - A new case gets a reference app in `evals/reference/`, and the reference
   must pass. Changing a case changes its fingerprint, so runs before and after
   do not pair on it.
