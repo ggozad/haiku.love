@@ -49,3 +49,12 @@ def test_complete_answers_in_order_until_the_fixture_runs_out():
     assert [complete("a"), complete("b")] == ["first", "second"]
     with pytest.raises(RuntimeError, match="no completion left"):
         complete("c")
+
+
+def test_complete_records_each_prompt():
+    host = Host(Fixture(completions=["a", "b"]), grants=["complete"])
+
+    host.functions()["complete"]("first")
+    host.functions()["complete"]("second")
+
+    assert host.prompts == ["first", "second"]

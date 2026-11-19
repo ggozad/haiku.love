@@ -53,6 +53,8 @@ class Expect(BaseModel):
 
     state: dict[str, Any] = {}
     files: dict[str, str] = {}
+    # Left out, prompts are not checked. Given, the n-th prompt holds each text of the n-th list.
+    prompts: list[list[str]] | None = None
 
 
 class BuildCase(BaseModel):
@@ -89,6 +91,7 @@ class Outcome(BaseModel):
     failure: BuildFailed | None = None
     played: Played | None = None
     files: dict[str, str] = {}
+    prompts: list[str] = []
     requests: int = 0
     retries: int = 0
     retry_errors: list[str] = []
@@ -132,6 +135,7 @@ async def outcome(
     if result.app is not None:
         result.played = await play(pool, result.app, case.script, host)
         result.files = host.files
+        result.prompts = host.prompts
     result.duration = time.monotonic() - started
     return result
 
@@ -188,8 +192,18 @@ def score(case: BuildCase, result: Outcome) -> dict[str, bool]:
         and result.played is not None
         and all(holds(result.played.state, p, v) for p, v in case.expect.state.items())
         and all(result.files.get(p) == v for p, v in case.expect.files.items())
+        and prompted(case.expect.prompts, result.prompts)
     )
     return {"ui_valid": ui_valid, "logic_runs": logic_runs, "behaves": behaves}
+
+
+def prompted(expected: list[list[str]] | None, prompts: list[str]) -> bool:
+    if expected is None:
+        return True
+    return len(prompts) == len(expected) and all(
+        all(text in prompt for text in texts)
+        for prompt, texts in zip(prompts, expected)
+    )
 
 
 class Scores(Evaluator[BuildCase, Outcome]):

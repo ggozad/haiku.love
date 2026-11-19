@@ -26,6 +26,7 @@ class Host:
         self.grants = grants
         self._responses = fixture.responses
         self._completions = list(fixture.completions)
+        self.prompts: list[str] = []
 
     def functions(self) -> dict[str, Callable[..., Any]]:
         every: dict[str, Callable[..., Any]] = {
@@ -50,6 +51,7 @@ class Host:
         return self._responses[url]
 
     def complete(self, prompt: str) -> str:
+        self.prompts.append(prompt)
         if not self._completions:
             raise RuntimeError("no completion left")
         return self._completions.pop(0)

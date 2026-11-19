@@ -261,3 +261,108 @@ async def test_each_recorded_state_keeps_its_own_values(pool: AsyncMonty):
     )
 
     assert played.states == [{"name": "Ada"}, {"name": "Grace"}]
+
+
+SIGNUP = yaml.safe_load((APPS / "signup.yaml").read_text())
+
+
+async def test_a_press_on_a_button_disabled_by_its_checks_fails(pool: AsyncMonty):
+    app, host = loaded(SIGNUP)
+
+    played = await play(pool, app, [Press(press="register")], host)
+
+    assert isinstance(played.failure, NotReachable)
+    assert played.failure.message.startswith("'register' is disabled:")
+    assert "A name is required" in played.failure.message
+    assert played.state["registered"] is None
+
+
+async def test_expecting_a_disabled_button_that_is_enabled_fails(pool: AsyncMonty):
+    app, host = loaded(COUNTER)
+
+    played = await play(pool, app, [Press(press="increment", disabled=True)], host)
+
+    assert played.failure == NotReachable(step=0, message="'increment' is enabled")
+    assert played.state == {"count": 0}
+
+
+def modal_app(clear_in: str) -> App:
+    text = lambda id, t: {"id": id, "component": "Text", "text": t}  # noqa: E731
+    clear = {
+        "id": "clear",
+        "component": "Button",
+        "child": "clear_label",
+        "action": {"event": {"name": "clear"}},
+    }
+    open_button = {
+        "id": "open",
+        "component": "Button",
+        "child": "open_label",
+        "action": {"event": {"name": "noop"}},
+    }
+    components = [
+        {"id": "root", "component": "Column", "children": ["modal"]},
+        {"id": "modal", "component": "Modal", "trigger": "open", "content": "body"},
+        text("open_label", "Clear all"),
+        {"id": "body", "component": "Column", "children": ["sure"]},
+        text("sure", "Sure?"),
+        text("clear_label", "Yes"),
+    ]
+    if clear_in == "content":
+        components[3]["children"].append("clear")
+        components += [clear, open_button]
+    elif clear_in == "trigger":
+        components[1]["trigger"] = "clear"
+        components = [c for c in components if c["id"] != "open_label"] + [clear]
+    else:
+        components[0]["children"].append("clear")
+        components += [clear, open_button]
+    noop = "def handle(state, event):\n    return state\n"
+    return App(
+        data={"items": [1]},
+        components=components,
+        handlers={
+            "clear": "def handle(state, event):\n    return {'items': []}\n",
+            "noop": noop,
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    "clear_in, reached",
+    [("content", True), ("trigger", False), ("outside", False)],
+)
+async def test_a_press_within_a_modal_needs_the_modal_content(
+    pool: AsyncMonty, clear_in: str, reached: bool
+):
+    played = await play(
+        pool,
+        modal_app(clear_in),
+        [Press(press="clear", within="Modal")],
+        Host(Fixture(), []),
+    )
+
+    if reached:
+        assert played.failure is None
+        assert played.state == {"items": []}
+    else:
+        assert played.failure == NotReachable(
+            step=0, message="no component within a Modal sends 'clear'"
+        )
+
+
+async def test_a_press_within_a_card(pool: AsyncMonty):
+    app = App(
+        data={"n": 0},
+        components=[
+            {"id": "root", "component": "Card", "child": "go"},
+            *button({"event": {"name": "go"}}),
+        ],
+        handlers={"go": "def handle(state, event):\n    return {'n': 1}\n"},
+    )
+
+    played = await play(
+        pool, app, [Press(press="go", within="Card")], Host(Fixture(), [])
+    )
+
+    assert played.failure is None

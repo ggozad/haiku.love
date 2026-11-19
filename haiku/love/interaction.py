@@ -32,12 +32,19 @@ class Fill(BaseModel):
 
 
 class Press(BaseModel):
-    """Press the `item`-th component, in tree order, that sends the action `press`."""
+    """Press the `item`-th component, in tree order, that sends the action `press`.
+
+    `within` narrows the senders to those inside a component of that type
+    (for a Modal, inside its content). With `disabled`, the step asserts the
+    sender is rendered and disabled by its checks, and presses nothing.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     press: str
     item: int = 0
+    within: str | None = None
+    disabled: bool = False
 
 
 Step = Fill | Press
@@ -106,17 +113,30 @@ async def play(
             for n in nodes
             if names.get(n.component_id) == step.press
             and callable(n.props.get("action"))
+            and (step.within is None or inside(n, step.within))
         ]
+        where = f" within a {step.within}" if step.within else ""
         if step.item >= len(senders):
             return NotReachable(
                 step=index,
-                message=f"no component sends '{step.press}'"
+                message=f"no component{where} sends '{step.press}'"
                 if not senders
                 else f"'{step.press}' is sent by {len(senders)} component"
-                f"{'s' if len(senders) > 1 else ''}, not {step.item + 1}",
+                f"{'s' if len(senders) > 1 else ''}{where}, not {step.item + 1}",
+            )
+        sender = senders[step.item]
+        if step.disabled:
+            if sender.is_valid:
+                return NotReachable(step=index, message=f"'{step.press}' is enabled")
+            return None
+        if not sender.is_valid:
+            return NotReachable(
+                step=index,
+                message=f"'{step.press}' is disabled: "
+                + "; ".join(sender.validation_errors),
             )
         sent.clear()
-        senders[step.item].props["action"]()
+        sender.props["action"]()
         if not sent:
             return NotReachable(
                 step=index, message=f"the renderer rejected '{step.press}'"
@@ -150,6 +170,18 @@ def walk(node: ComponentNode) -> Iterator[ComponentNode]:
                 child = child.get("child")
             if isinstance(child, ComponentNode):
                 yield from walk(child)
+
+
+def inside(node: ComponentNode, kind: str) -> bool:
+    """Whether an ancestor is a `kind`. Inside a Modal means inside its content."""
+    child, parent = node, node.parent
+    while parent is not None:
+        if parent.type == kind and (
+            kind != "Modal" or parent.props.get("content") is child
+        ):
+            return True
+        child, parent = parent, parent.parent
+    return False
 
 
 def bound_to(node: ComponentNode, path: str) -> bool:

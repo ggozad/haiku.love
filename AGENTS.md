@@ -25,9 +25,9 @@ haiku/                   # NO __init__.py (implicit namespace package)
 └── love/
     ├── config.py        # Config: named models from haiku.love.yaml, unknown fields rejected; load_config()
     ├── app.py           # App: data, one A2UI surface, a Monty handler per action; validation_errors(), A2UI errors one line per problem; LIMITS
-    ├── host.py          # Host: deterministic read_file/write_file/fetch/complete from a Fixture, only the granted ones
+    ├── host.py          # Host: deterministic read_file/write_file/fetch/complete from a Fixture, only the granted ones; the prompts sent to complete
     ├── runtime.py       # act(): one handler in Monty, the new state or HandlerFailed
-    ├── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer; the state per step; NotReachable, Rejected
+    ├── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer, Press `within` a container or expecting `disabled`; the state per step; NotReachable, Rejected
     ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; build()
     └── telemetry.py     # configure_logfire(): whether a token was found
 evals/
@@ -47,7 +47,8 @@ tests/apps/              # hand-written apps with a script and the expected stat
 - Host functions are plain calls, never awaited, and an app sees only the ones
   it is granted.
 - Each handler runs in its own Monty checkout under `LIMITS` (time, memory).
-- A button's `action.event.name` names its handler.
+- A button's `action.event.name` names its handler. A Button whose `checks`
+  fail is disabled: `play()` refuses to press it.
 
 ## Stack
 
@@ -163,7 +164,8 @@ uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baselin
 - Each case builds an app, plays its script through the surface, and scores
   `ui_valid` (the build validated), `logic_runs` (every step ran) and
   `behaves` (`logic_runs`, every expected value at its JSON pointer, every
-  expected file). A build that fails scores false on all three and stays in
+  expected file, and the expected `prompts` when the case gives them: as many
+  prompts to `complete`, the n-th holding each text of the n-th list). A build that fails scores false on all three and stays in
   the denominator, with its failure kind: `invalid` (retries exhausted),
   `provider` or `error`.
 - Rows go to `evals/results/<model>.<run id>.partial.jsonl` as cases finish,

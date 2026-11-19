@@ -325,3 +325,54 @@ async def test_an_exhausted_build_records_every_retry(
 def test_the_fingerprint_counts_only_what_the_case_writes():
     # Pinned: a field added to a step or case model with a default must not move it.
     assert counter().fingerprint() == "1a8f4d07f0e5fa00"
+
+
+def assistant_case(prompts: list[list[str]] | None) -> BuildCase:
+    return BuildCase.model_validate(
+        {
+            "id": "chat",
+            "tier": "complex",
+            "description": "d",
+            "grants": ["complete"],
+            "script": [{"press": "send"}],
+            "expect": {"state": {}, "prompts": prompts},
+        }
+    )
+
+
+def prompted(prompts: list[str]) -> Outcome:
+    return Outcome(
+        app=App.model_validate(reference(counter())),
+        played=Played(state={}),
+        prompts=prompts,
+    )
+
+
+def test_prompts_left_out_are_not_checked():
+    assert score(assistant_case(None), prompted(["anything"]))["behaves"] is True
+
+
+@pytest.mark.parametrize(
+    "prompts, behaves",
+    [
+        (["hi there", "hi there, hello, how are you"], True),
+        (["hi there", "how are you"], False),
+        (["hi there"], False),
+        (["hi there", "hi there, hello, how are you", "extra"], False),
+    ],
+)
+def test_prompts_given_must_match_in_count_and_content(
+    prompts: list[str], behaves: bool
+):
+    case = assistant_case([["hi"], ["hi", "hello", "how are you"]])
+
+    assert score(case, prompted(prompts))["behaves"] is behaves
+
+
+async def test_outcome_records_the_prompts_sent_to_the_model(pool: AsyncMonty):
+    [summary] = [c for c in load_cases() if c.id == "summary"]
+
+    result = await outcome(builder(answering(reference(summary))), pool, summary)
+
+    assert len(result.prompts) == 1
+    assert "A long text about many things." in result.prompts[0]
