@@ -1,0 +1,65 @@
+[project]
+
+name = "haiku.love"
+description = "An open-source app builder that runs on small, open-weight models."
+version = "0.1.0"
+authors = [{ name = "Yiorgis Gozadinos", email = "ggozadinos@gmail.com" }]
+license = { text = "MIT" }
+readme = { file = "README.md", content-type = "text/markdown" }
+requires-python = ">=3.13"
+dependencies = [
+    "a2ui-core~=0.7.0",
+    "pydantic-ai-slim[openai]~=2.71.0",
+    "pydantic-monty~=1.6.0",
+    "pyyaml~=6.0.3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build]
+exclude = ["/tests", "/.github"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["haiku"]
+
+[tool.ruff]
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "UP", "I"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["haiku"]
+
+[tool.ty.environment]
+python-version = "3.13"
+python = ".venv"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "--import-mode=importlib -n auto"
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["haiku/love"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+
+[dependency-groups]
+dev = [
+    "pre-commit~=4.7.0",
+    "pytest~=9.2.0",
+    "pytest-asyncio~=1.5.0",
+    "pytest-cov~=7.1.0",
+    "pytest-xdist~=3.8.0",
+    "ruff~=0.17.5",
+    "ty~=0.0.107",
+]

@@ -1,0 +1,10 @@
+models:
+  qwen:
+    model: Inferact/Qwen3.8-27B-NVFP4
+    base_url: http://gpu-box:11439/v1
+    extra_body:
+      chat_template_kwargs:
+        reasoning_effort: low
+  gemma:
+    model: gemma4:e4b
+    base_url: http://localhost:11434/v1
