@@ -27,7 +27,8 @@ haiku/                   # NO __init__.py (implicit namespace package)
     ├── app.py           # App: data, one A2UI surface, a Monty handler per action; validation_errors(); LIMITS
     ├── host.py          # Host: deterministic read_file/write_file/fetch/complete from a Fixture, only the granted ones
     ├── runtime.py       # act(): one handler in Monty, the new state or HandlerFailed
-    └── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer, NotReachable
+    ├── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer, NotReachable
+    └── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; build()
 haiku.love.yaml          # the models: qwen (gpu-box), gemma (local Ollama)
 tests/apps/              # hand-written apps with a script and the expected state; the browser runtime runs them too
 ```
@@ -98,8 +99,15 @@ Before proposing a commit, read the added comment lines on their own:
   line.
 - Tests run under xdist (`-n auto` in addopts). Pass `-n0` when debugging.
 - Async tests use pytest-asyncio's auto mode.
-- Model calls are disabled by default. Tests that reach a model record it with
-  `@pytest.mark.vcr()` and run from the committed cassette.
+- Model calls are disabled by default (`ALLOW_MODEL_REQUESTS = False` in
+  `tests/conftest.py`). A test that reaches a model takes the
+  `allow_model_requests` fixture, carries `@pytest.mark.vcr()` and runs from
+  its committed cassette under `tests/cassettes/`. VCR drops the
+  `authorization` header. Record one test at a time, against the real server:
+  `uv run pytest tests/test_builder.py -k qwen -n0 --record-mode=rewrite`.
+- Enter an agent (`async with builder(model) as agent:`) so its HTTP client
+  closes. An unclosed client is a `ResourceWarning`, which the suite turns
+  into an error.
 - Agent tests that need no real model use pydantic-ai's `TestModel` or
   `FunctionModel`.
 - Frontend: `lib/*.test.ts` run in node, `components/**/*.test.tsx` in jsdom.
@@ -120,6 +128,10 @@ Each entry is the trap and what to do.
   and cannot disable the cap. Set it high and let time limits govern.
 - **Monty runs VFS callbacks on a thread coverage does not trace:** cover a
   callback's lines with a test that calls it directly.
+- **`OpenAIProvider` sends `OPENAI_API_KEY` from the environment** to any
+  `base_url` when no key is given. `chat_model` passes an explicit placeholder
+  so a real key never reaches gpu-box or Ollama, or a cassette.
+- **Ollama's tag for the small Gemma is `gemma4:e4b-mlx`.**
 - **ty treats `dict` as invariant:** type read-only parameters that accept
   subtype dicts as `Mapping[...]`.
 

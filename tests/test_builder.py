@@ -1,0 +1,149 @@
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from pydantic_ai import (
+    ModelMessage,
+    ModelResponse,
+    ToolCallPart,
+    ToolReturnPart,
+    UnexpectedModelBehavior,
+    UserPromptPart,
+)
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_monty import AsyncMonty
+
+from haiku.love.app import App, validation_errors
+from haiku.love.builder import build, builder, chat_model
+from haiku.love.config import ModelConfig, load_config
+
+ROOT = Path(__file__).parent.parent
+APPS = ROOT / "tests" / "apps"
+COUNTER = yaml.safe_load((APPS / "counter.yaml").read_text())["app"]
+BROKEN = {**COUNTER, "handlers": {}}
+
+
+def answering(*apps: dict[str, Any]) -> tuple[FunctionModel, list[list[ModelMessage]]]:
+    """A model that answers each request with the next app, and the requests it saw."""
+    seen: list[list[ModelMessage]] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append(messages)
+        app = apps[min(len(seen), len(apps)) - 1]
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, app)])
+
+    return FunctionModel(respond), seen
+
+
+def test_chat_model_reaches_the_configured_server():
+    model = chat_model(
+        ModelConfig(
+            model="gemma4:e4b-mlx",
+            base_url="http://localhost:11434/v1",
+            temperature=0.2,
+            max_tokens=4096,
+            extra_body={"reasoning_effort": "none"},
+        )
+    )
+
+    assert isinstance(model, OpenAIChatModel)
+    assert model.model_name == "gemma4:e4b-mlx"
+    assert model.base_url == "http://localhost:11434/v1/"
+    assert model.settings == {
+        "temperature": 0.2,
+        "max_tokens": 4096,
+        "extra_body": {"reasoning_effort": "none"},
+    }
+
+
+def test_chat_model_never_sends_a_key_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-from-the-environment")
+
+    model = chat_model(ModelConfig(model="m", base_url="http://localhost:1/v1"))
+
+    assert model.client.api_key != "sk-from-the-environment"
+
+
+def test_chat_model_without_settings_has_none():
+    model = chat_model(ModelConfig(model="m", base_url="http://localhost:1/v1"))
+
+    assert model.settings is None
+
+
+async def test_build_returns_the_models_app(pool: AsyncMonty):
+    model, seen = answering(COUNTER)
+
+    app = await build(builder(model), pool, "A counter", grants=[])
+
+    assert app == App.model_validate(COUNTER)
+    assert len(seen) == 1
+
+
+async def test_the_prompt_carries_the_description_and_the_granted_functions(
+    pool: AsyncMonty,
+):
+    model, seen = answering(COUNTER)
+
+    await build(builder(model), pool, "A notes app", grants=["read_file", "fetch"])
+
+    [prompt] = [
+        part.content for part in seen[0][0].parts if isinstance(part, UserPromptPart)
+    ]
+    assert isinstance(prompt, str)
+    assert "A notes app" in prompt
+    assert "read_file(path: str) -> str" in prompt
+    assert "fetch(url: str) -> str" in prompt
+    assert "write_file" not in prompt
+
+
+async def test_the_prompt_says_when_no_function_is_granted(pool: AsyncMonty):
+    model, seen = answering(COUNTER)
+
+    await build(builder(model), pool, "A counter", grants=[])
+
+    [prompt] = [
+        part.content for part in seen[0][0].parts if isinstance(part, UserPromptPart)
+    ]
+    assert "No host functions" in str(prompt)
+
+
+async def test_an_invalid_app_is_sent_back_with_its_errors(pool: AsyncMonty):
+    model, seen = answering(BROKEN, COUNTER)
+
+    app = await build(builder(model), pool, "A counter", grants=[])
+
+    assert app == App.model_validate(COUNTER)
+    retries = [
+        part
+        for part in seen[1][-1].parts
+        if isinstance(part, ToolReturnPart) and part.outcome == "retried"
+    ]
+    assert "action 'increment' has no handler" in str(retries[0].content)
+
+
+async def test_build_gives_up_after_the_retries(pool: AsyncMonty):
+    model, seen = answering(BROKEN)
+
+    with pytest.raises(UnexpectedModelBehavior):
+        await build(builder(model, retries=2), pool, "A counter", grants=[])
+
+    assert len(seen) == 3
+
+
+@pytest.mark.vcr()
+async def test_qwen_builds_a_valid_counter(
+    pool: AsyncMonty, allow_model_requests: None
+):
+    qwen = chat_model(load_config(ROOT / "haiku.love.yaml").models["qwen"])
+
+    async with builder(qwen) as agent:
+        app = await build(
+            agent, pool, "A counter with buttons to add and subtract one.", grants=[]
+        )
+
+    assert await validation_errors(pool, app) == []
+    assert app.handlers

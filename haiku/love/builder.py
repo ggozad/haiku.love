@@ -1,0 +1,95 @@
+import json
+
+from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai.models import Model
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
+from pydantic_ai.profiles.openai import OpenAIModelProfile
+from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_monty import AsyncMonty
+
+from haiku.love.app import CATALOG, PROTOCOL_VERSION, App, validation_errors
+from haiku.love.config import ModelConfig
+from haiku.love.host import HostFunction
+
+SIGNATURES: dict[HostFunction, str] = {
+    "read_file": "read_file(path: str) -> str: the file's content",
+    "write_file": "write_file(path: str, content: str) -> None",
+    "fetch": "fetch(url: str) -> str: the response body",
+    "complete": "complete(prompt: str) -> str: a language model's reply",
+}
+
+INSTRUCTIONS = f"""\
+You build small apps. An app has three parts:
+
+- `data`: the app's initial data model, a JSON object.
+- `components`: the app's interface, one A2UI {PROTOCOL_VERSION} surface as a flat list of components in the catalog below. One component has the id "root", and every other component is reached from it through "child" or "children".
+- `handlers`: the app's logic, one Python program per action.
+
+The interface:
+- Show values from the data model by binding to them, e.g. {{"@path": "/title"}}. Never copy values into the components.
+- An input (TextField, CheckBox, ...) bound to a path writes what the user enters to that path.
+- To repeat a component for each item of a list in the data model, give its parent "children": {{"path": "/items", "componentId": "item_template"}}. Inside the template, bind to the item's fields with paths that do not start with "/", e.g. {{"@path": "name"}}.
+- A button runs a handler: "action": {{"event": {{"name": "<handler name>", "context": {{...}}}}}}. "context" binds each value the handler needs, e.g. {{"title": {{"@path": "/title"}}}}; inside a list template, {{"@path": "name"}} is that item's field.
+- Use only components and properties the catalog defines.
+
+The logic:
+- A handler is Python source that defines `def handle(state, event):`. `state` is the current data model, `event` the button's context. It returns the new data model, a JSON object holding every key the app needs, e.g. `return {{**state, "count": state["count"] + 1}}`.
+- Handlers run in a sandbox: plain Python, no imports. Call the host functions you are given like ordinary functions, never with `await`.
+
+Catalog:
+{json.dumps(CATALOG.to_json())}
+"""
+
+
+def chat_model(config: ModelConfig) -> OpenAIChatModel:
+    settings = OpenAIChatModelSettings()
+    if config.temperature is not None:
+        settings["temperature"] = config.temperature
+    if config.max_tokens is not None:
+        settings["max_tokens"] = config.max_tokens
+    if config.extra_body is not None:
+        settings["extra_body"] = config.extra_body
+    return OpenAIChatModel(
+        config.model,
+        # The servers take no key. An explicit one keeps OPENAI_API_KEY from reaching them.
+        provider=OpenAIProvider(base_url=config.base_url, api_key="none"),
+        # vLLM answers a strict tool with a grammar that leaves optional arguments unwritten.
+        profile=OpenAIModelProfile(openai_supports_strict_tool_definition=False),
+        settings=settings or None,
+    )
+
+
+def builder(model: Model, retries: int = 3) -> Agent[AsyncMonty, App]:
+    """An agent that builds an App, sending back every invalid one with its errors."""
+    agent = Agent(
+        model,
+        deps_type=AsyncMonty,
+        output_type=App,
+        instructions=INSTRUCTIONS,
+        retries={"output": retries},
+    )
+
+    @agent.output_validator
+    async def valid(ctx: RunContext[AsyncMonty], app: App) -> App:
+        errors = await validation_errors(ctx.deps, app)
+        if errors:
+            raise ModelRetry("\n".join(errors))
+        return app
+
+    return agent
+
+
+async def build(
+    agent: Agent[AsyncMonty, App],
+    pool: AsyncMonty,
+    description: str,
+    grants: list[HostFunction],
+) -> App:
+    functions = (
+        "Host functions the handlers may call:\n"
+        + "\n".join(f"- {SIGNATURES[name]}" for name in grants)
+        if grants
+        else "No host functions are available."
+    )
+    result = await agent.run(f"{description}\n\n{functions}", deps=pool)
+    return result.output
