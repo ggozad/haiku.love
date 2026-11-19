@@ -1,0 +1,114 @@
+from pydantic_monty import AsyncMonty
+
+from haiku.love.app import App
+from haiku.love.host import Fixture, Host
+from haiku.love.runtime import HandlerFailed, act
+
+
+def app_with(source: str) -> App:
+    return App(data={}, components=[], handlers={"go": source})
+
+
+async def run(pool: AsyncMonty, source: str, host: Host | None = None):
+    return await act(
+        pool,
+        app_with(source),
+        {"count": 1},
+        "go",
+        {"step": 2},
+        host or Host(Fixture(), grants=[]),
+    )
+
+
+async def test_act_returns_the_handlers_new_state(pool: AsyncMonty):
+    source = (
+        "def handle(state, event):\n"
+        "    return {**state, 'count': state['count'] + event['step']}\n"
+    )
+
+    assert await run(pool, source) == {"count": 3}
+
+
+async def test_act_leaves_the_given_state_alone(pool: AsyncMonty):
+    state = {"count": 1}
+    source = "def handle(state, event):\n    state['count'] = 9\n    return state\n"
+
+    await act(pool, app_with(source), state, "go", {}, Host(Fixture(), grants=[]))
+
+    assert state == {"count": 1}
+
+
+async def test_act_reaches_granted_host_functions(pool: AsyncMonty):
+    host = Host(Fixture(), grants=["write_file"])
+    source = (
+        "def handle(state, event):\n    write_file('a.txt', 'hi')\n    return state\n"
+    )
+
+    assert await run(pool, source, host) == {"count": 1}
+    assert host.files == {"a.txt": "hi"}
+
+
+async def test_an_unknown_action_fails(pool: AsyncMonty):
+    result = await act(pool, app_with(""), {}, "other", {}, Host(Fixture(), grants=[]))
+
+    assert result == HandlerFailed(
+        handler="other", kind="missing", message="no handler named 'other'"
+    )
+
+
+async def test_an_ungranted_host_function_fails(pool: AsyncMonty):
+    source = "def handle(state, event):\n    return {'body': fetch('u')}\n"
+
+    result = await run(pool, source)
+
+    assert isinstance(result, HandlerFailed)
+    assert result.kind == "raised"
+    assert "NameError" in result.message
+
+
+async def test_a_handler_that_raises_fails(pool: AsyncMonty):
+    result = await run(pool, "def handle(state, event):\n    return 1 / 0\n")
+
+    assert isinstance(result, HandlerFailed)
+    assert result.kind == "raised"
+    assert "ZeroDivisionError" in result.message
+
+
+async def test_a_syntax_error_fails(pool: AsyncMonty):
+    result = await run(pool, "def handle(state, event)\n    return state\n")
+
+    assert isinstance(result, HandlerFailed)
+    assert result.kind == "raised"
+    assert "SyntaxError" in result.message
+
+
+async def test_a_handler_that_runs_too_long_fails(pool: AsyncMonty):
+    result = await run(
+        pool, "def handle(state, event):\n    while True:\n        pass\n"
+    )
+
+    assert isinstance(result, HandlerFailed)
+    assert "TimeoutError" in result.message
+
+
+async def test_a_handler_that_allocates_too_much_fails(pool: AsyncMonty):
+    source = "def handle(state, event):\n    x = [0] * 10**9\n    return state\n"
+
+    result = await run(pool, source)
+
+    assert isinstance(result, HandlerFailed)
+    assert "MemoryError" in result.message
+
+
+async def test_a_new_state_that_is_not_a_json_object_fails(pool: AsyncMonty):
+    for value in [
+        "[1]",
+        "{1: 2}",
+        "{'a': (1, 2)}",
+        "{'a': {1, 2}}",
+        "{'a': float('nan')}",
+    ]:
+        result = await run(pool, f"def handle(state, event):\n    return {value}\n")
+
+        assert isinstance(result, HandlerFailed), value
+        assert result.kind == "state", value

@@ -1,0 +1,30 @@
+app:
+  data: {draft: "", items: []}
+  components:
+    - {id: root, component: Column, children: [draft, add, items]}
+    - {id: draft, component: TextField, label: New item, value: {"@path": /draft}}
+    - {id: add_label, component: Text, text: Add}
+    - id: add
+      component: Button
+      child: add_label
+      action: {event: {name: add, context: {text: {"@path": /draft}}}}
+    - {id: items, component: List, children: {path: /items, componentId: item}}
+    - {id: item, component: Row, children: [item_done, item_text]}
+    - {id: item_done, component: CheckBox, label: Done, value: {"@path": done}}
+    - {id: item_text, component: Text, text: {"@path": text}}
+  handlers:
+    add: |
+      def handle(state, event):
+          item = {"text": event["text"], "done": False}
+          return {**state, "draft": "", "items": state["items"] + [item]}
+script:
+  - {fill: /draft, value: milk}
+  - {press: add}
+  - {fill: /draft, value: eggs}
+  - {press: add}
+  - {fill: /items/0/done, value: true}
+state:
+  draft: ""
+  items:
+    - {text: milk, done: true}
+    - {text: eggs, done: false}

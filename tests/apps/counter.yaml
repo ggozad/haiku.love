@@ -1,0 +1,21 @@
+app:
+  data: {count: 0}
+  components:
+    - {id: root, component: Column, children: [value, plus, minus]}
+    - {id: value, component: Text, text: {"@path": /count}}
+    - {id: plus_label, component: Text, text: "+"}
+    - {id: plus, component: Button, child: plus_label, action: {event: {name: increment}}}
+    - {id: minus_label, component: Text, text: "-"}
+    - {id: minus, component: Button, child: minus_label, action: {event: {name: decrement}}}
+  handlers:
+    increment: |
+      def handle(state, event):
+          return {**state, "count": state["count"] + 1}
+    decrement: |
+      def handle(state, event):
+          return {**state, "count": state["count"] - 1}
+script:
+  - {press: increment}
+  - {press: increment}
+  - {press: decrement}
+state: {count: 1}

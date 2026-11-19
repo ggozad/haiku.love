@@ -23,9 +23,24 @@ uv run ruff check && uv run ruff format   # Lint and format Python
 ```
 haiku/                   # NO __init__.py (implicit namespace package)
 └── love/
-    └── config.py        # Config: named models from haiku.love.yaml, unknown fields rejected; load_config()
+    ├── config.py        # Config: named models from haiku.love.yaml, unknown fields rejected; load_config()
+    ├── app.py           # App: data, one A2UI surface, a Monty handler per action; validation_errors(); LIMITS
+    ├── host.py          # Host: deterministic read_file/write_file/fetch/complete from a Fixture, only the granted ones
+    ├── runtime.py       # act(): one handler in Monty, the new state or HandlerFailed
+    └── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer, NotReachable
 haiku.love.yaml          # the models: qwen (gpu-box), gemma (local Ollama)
+tests/apps/              # hand-written apps with a script and the expected state; the browser runtime runs them too
 ```
+
+## The app contract
+
+- A handler is Monty source defining `handle(state, event)`. `state` is the
+  data model, `event` the action's resolved context. Its return value is the
+  new state and must be a JSON object.
+- Host functions are plain calls, never awaited, and an app sees only the ones
+  it is granted.
+- Each handler runs in its own Monty checkout under `LIMITS` (time, memory).
+- A button's `action.event.name` names its handler.
 
 ## Stack
 

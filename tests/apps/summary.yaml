@@ -1,0 +1,22 @@
+app:
+  data: {text: "", summary: ""}
+  components:
+    - {id: root, component: Column, children: [text, summarise, summary]}
+    - {id: text, component: TextField, label: Text, value: {"@path": /text}, variant: longText}
+    - {id: summarise_label, component: Text, text: Summarise}
+    - id: summarise
+      component: Button
+      child: summarise_label
+      action: {event: {name: summarise, context: {text: {"@path": /text}}}}
+    - {id: summary, component: Text, text: {"@path": /summary}}
+  handlers:
+    summarise: |
+      def handle(state, event):
+          return {**state, "summary": complete("Summarise: " + event["text"])}
+grants: [complete]
+fixture:
+  completions: [A short summary.]
+script:
+  - {fill: /text, value: A long text about many things.}
+  - {press: summarise}
+state: {text: A long text about many things., summary: A short summary.}

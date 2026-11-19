@@ -1,0 +1,28 @@
+app:
+  data: {note: "", saved: false}
+  components:
+    - {id: root, component: Column, children: [note, save, load]}
+    - {id: note, component: TextField, label: Note, value: {"@path": /note}, variant: longText}
+    - {id: save_label, component: Text, text: Save}
+    - id: save
+      component: Button
+      child: save_label
+      action: {event: {name: save, context: {note: {"@path": /note}}}}
+    - {id: load_label, component: Text, text: Load}
+    - {id: load, component: Button, child: load_label, action: {event: {name: load}}}
+  handlers:
+    save: |
+      def handle(state, event):
+          write_file("note.txt", event["note"])
+          return {**state, "saved": True}
+    load: |
+      def handle(state, event):
+          return {**state, "note": read_file("note.txt")}
+grants: [read_file, write_file]
+script:
+  - {fill: /note, value: buy milk}
+  - {press: save}
+  - {fill: /note, value: ""}
+  - {press: load}
+state: {note: buy milk, saved: true}
+files: {note.txt: buy milk}
