@@ -1,0 +1,56 @@
+data:
+  choice: []
+  rating: 3
+  responses: []
+  counts:
+    tea: 0
+    coffee: 0
+    water: 0
+components:
+- id: root
+  component: Column
+  children:
+  - choice
+  - rating
+  - submit
+- id: choice
+  component: ChoicePicker
+  label: Favourite
+  variant: mutuallyExclusive
+  options:
+  - label: Tea
+    value: tea
+  - label: Coffee
+    value: coffee
+  - label: Water
+    value: water
+  value:
+    '@path': /choice
+- id: rating
+  component: Slider
+  label: Rating
+  min: 1
+  max: 5
+  value:
+    '@path': /rating
+- id: submit
+  component: Button
+  child: submit_label
+  action:
+    event:
+      name: submit
+      context:
+        choice:
+          '@path': /choice
+        rating:
+          '@path': /rating
+- id: submit_label
+  component: Text
+  text: Submit
+handlers:
+  submit: |
+    def handle(state, event):
+        choice = event["choice"][0]
+        responses = state["responses"] + [{"choice": choice, "rating": event["rating"]}]
+        counts = {**state["counts"], choice: state["counts"][choice] + 1}
+        return {**state, "responses": responses, "counts": counts}

@@ -1,0 +1,116 @@
+data:
+  todo:
+  - title: Write
+  - title: Review
+  doing: []
+  done: []
+components:
+- id: root
+  component: Row
+  children:
+  - todo_card
+  - doing_card
+  - done_card
+- id: todo_card
+  component: Card
+  child: todo_column
+- id: todo_column
+  component: Column
+  children:
+  - todo_title
+  - todo
+- id: todo_title
+  component: Text
+  text: To do
+- id: todo
+  component: List
+  children:
+    path: /todo
+    componentId: todo_task
+- id: todo_task
+  component: Row
+  children:
+  - todo_task_title
+  - start
+- id: todo_task_title
+  component: Text
+  text:
+    '@path': title
+- id: start
+  component: Button
+  child: start_label
+  action:
+    event:
+      name: start
+      context:
+        title:
+          '@path': title
+- id: start_label
+  component: Text
+  text: Start
+- id: doing_card
+  component: Card
+  child: doing_column
+- id: doing_column
+  component: Column
+  children:
+  - doing_title
+  - doing
+- id: doing_title
+  component: Text
+  text: Doing
+- id: doing
+  component: List
+  children:
+    path: /doing
+    componentId: doing_task
+- id: doing_task
+  component: Row
+  children:
+  - doing_task_title
+  - finish
+- id: doing_task_title
+  component: Text
+  text:
+    '@path': title
+- id: finish
+  component: Button
+  child: finish_label
+  action:
+    event:
+      name: finish
+      context:
+        title:
+          '@path': title
+- id: finish_label
+  component: Text
+  text: Finish
+- id: done_card
+  component: Card
+  child: done_column
+- id: done_column
+  component: Column
+  children:
+  - done_title
+  - done
+- id: done_title
+  component: Text
+  text: Done
+- id: done
+  component: List
+  children:
+    path: /done
+    componentId: done_task
+- id: done_task
+  component: Text
+  text:
+    '@path': title
+handlers:
+  start: |
+    def handle(state, event):
+        task = {"title": event["title"]}
+        return {**state, "todo": [t for t in state["todo"] if t["title"] != event["title"]], "doing": state["doing"] + [task]}
+  finish: |
+    def handle(state, event):
+        task = {"title": event["title"]}
+        return {**state, "doing": [t for t in state["doing"] if t["title"] != event["title"]], "done": state["done"] + [task]}

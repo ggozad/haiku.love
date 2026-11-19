@@ -13,7 +13,7 @@ app:
           message: A name is required
         - condition: {"@call": email, args: {value: {"@path": /email}}}
           message: The email is not valid
-        - condition: {"@call": required, args: {value: {"@path": /terms}}}
+        - condition: {"@path": /terms}
           message: Accept the terms
       action: {event: {name: register, context: {name: {"@path": /name}, email: {"@path": /email}}}}
     - {id: submit_label, component: Text, text: Register}

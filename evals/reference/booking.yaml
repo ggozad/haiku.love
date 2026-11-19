@@ -1,0 +1,74 @@
+data:
+  date: ''
+  size: 2
+  availability: ''
+  booking: null
+components:
+- id: root
+  component: Column
+  children:
+  - date
+  - size
+  - check
+  - availability
+  - book
+- id: date
+  component: DateTimeInput
+  label: Date
+  enableDate: true
+  value:
+    '@path': /date
+- id: size
+  component: Slider
+  label: Party size
+  min: 1
+  max: 8
+  value:
+    '@path': /size
+- id: check
+  component: Button
+  child: check_label
+  action:
+    event:
+      name: check
+      context:
+        date:
+          '@path': /date
+        size:
+          '@path': /size
+- id: check_label
+  component: Text
+  text: Check
+- id: availability
+  component: Text
+  text:
+    '@path': /availability
+- id: book
+  component: Button
+  child: book_label
+  action:
+    event:
+      name: book
+      context:
+        date:
+          '@path': /date
+        size:
+          '@path': /size
+  checks:
+  - condition:
+      '@call': required
+      args:
+        value:
+          '@path': /date
+    message: Pick a date
+- id: book_label
+  component: Text
+  text: Book
+handlers:
+  check: |
+    def handle(state, event):
+        url = "https://booking.example/available?date=" + event["date"] + "&size=" + str(event["size"])
+        return {**state, "availability": fetch(url)}
+  book: |
+    def handle(state, event):
+        return {**state, "booking": {"date": event["date"], "size": event["size"]}}

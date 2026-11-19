@@ -232,3 +232,177 @@
     - {press: increment}
   expect:
     state: {/count: 10}
+
+- id: signup
+  tier: complex
+  description: >-
+    A signup form. Text fields are bound to /name and /email, starting empty,
+    and a checkbox to /terms, starting unchecked. A button sends `register`,
+    which stores an object with `name` and `email` at /registered, starting
+    null. The button's checks keep it disabled until a name is given, the
+    email is valid and the terms are accepted.
+  script:
+    - {press: register, disabled: true}
+    - {fill: /email, value: ada@example.com}
+    - {fill: /terms, value: true}
+    - {press: register, disabled: true}
+    - {fill: /name, value: Ada}
+    - {fill: /terms, value: false}
+    - {press: register, disabled: true}
+    - {fill: /terms, value: true}
+    - {fill: /email, value: not-an-email}
+    - {press: register, disabled: true}
+    - {fill: /email, value: ada@example.com}
+    - {press: register}
+  expect:
+    state:
+      /registered: {name: Ada, email: ada@example.com}
+
+- id: cart
+  tier: complex
+  description: >-
+    A shop. /products is a list of objects with `name` and `price`: Tea at 3,
+    Coffee at 4 and Cake at 5. Each product shows in its own Card, with its
+    name, its price and a button that sends `add`, which adds one of that
+    product to /cart. /cart is a list of objects with `name`, `price` and
+    `quantity`, starting empty; adding a product already in the cart raises
+    its quantity. Each cart line shows its name and quantity and a button
+    that sends `remove`, which deletes that line. /total is the sum of price
+    times quantity over the cart, starting at 0.
+  script:
+    - {press: add, item: 0, within: Card}
+    - {press: add, item: 1, within: Card}
+    - {press: add, item: 0, within: Card}
+    - {press: remove, item: 1}
+  expect:
+    state:
+      /cart: [{name: Tea, price: 3, quantity: 2}]
+      /total: 6
+
+- id: survey
+  tier: complex
+  description: >-
+    A survey. A choice picker bound to /choice, a list starting empty, lets
+    the user pick one of Tea, Coffee and Water, whose values are tea, coffee
+    and water. A slider bound to /rating goes from 1 to 5, starting at 3. A
+    button sends `submit`, which appends an object with `choice` (the picked
+    value) and `rating` to /responses, starting empty, and adds one to that
+    choice's count in /counts, which starts as {"tea": 0, "coffee": 0,
+    "water": 0}.
+  script:
+    - {fill: /choice, value: [coffee]}
+    - {fill: /rating, value: 5}
+    - {press: submit}
+    - {fill: /choice, value: [tea]}
+    - {fill: /rating, value: 2}
+    - {press: submit}
+  expect:
+    state:
+      /responses: [{choice: coffee, rating: 5}, {choice: tea, rating: 2}]
+      /counts: {tea: 1, coffee: 1, water: 0}
+
+- id: board
+  tier: complex
+  description: >-
+    A task board: three Cards side by side in a Row, titled To do, Doing and
+    Done. /todo, /doing and /done are lists of objects with a `title`; /todo
+    starts with Write and Review, the others empty. Each task in To do shows
+    its title and a button that sends `start`, which moves the task to the end
+    of /doing. Each task in Doing shows its title and a button that sends
+    `finish`, which moves it to the end of /done. Each task in Done shows its
+    title.
+  script:
+    - {press: start, item: 1, within: Card}
+    - {press: start, item: 0, within: Card}
+    - {press: finish, item: 0, within: Card}
+  expect:
+    state:
+      /todo: []
+      /doing: [{title: Write}]
+      /done: [{title: Review}]
+
+- id: confirm
+  tier: complex
+  description: >-
+    Notes that can all be cleared at once. /notes is a list of objects with a
+    `text`: buy milk, call Ana and pay rent. Each note shows its text. A
+    "Clear all" button opens a Modal asking whether to clear every note; the
+    Modal's content holds a button that sends `clear`, which empties /notes.
+    The "Clear all" button's own action may change nothing.
+  script:
+    - {press: clear, within: Modal}
+  expect:
+    state:
+      /notes: []
+
+- id: booking
+  tier: complex
+  description: >-
+    Books a table. A date input is bound to /date, an ISO 8601 date starting
+    empty, and a slider to /size, the party size, from 1 to 8 and starting at
+    2. A button sends `check`, which fetches
+    https://booking.example/available?date=<date>&size=<size> and stores the
+    response body at /availability. Another sends `book`, which stores an
+    object with `date` and `size` at /booking, starting null; its checks keep
+    it disabled until a date is set.
+  grants: [fetch]
+  fixture:
+    responses: {"https://booking.example/available?date=2026-12-24&size=4": Available}
+  script:
+    - {press: book, disabled: true}
+    - {fill: /date, value: "2026-12-24"}
+    - {fill: /size, value: 4}
+    - {press: check}
+    - {press: book}
+  expect:
+    state:
+      /availability: Available
+      /booking: {date: "2026-12-24", size: 4}
+
+- id: assistant
+  tier: complex
+  description: >-
+    A chat with a language model. /messages is a list of objects with `role`
+    (user or assistant) and `text`, starting empty, and each message shows its
+    role and text. A text field is bound to /draft, starting empty. A button
+    sends `send`, which appends the draft as a user message, clears /draft,
+    asks the model with the whole conversation so far, and appends its reply
+    as an assistant message.
+  grants: [complete]
+  fixture:
+    completions: [Paris., About 2.1 million.]
+  script:
+    - {fill: /draft, value: "What is the capital of France?"}
+    - {press: send}
+    - {fill: /draft, value: "How many people live there?"}
+    - {press: send}
+  expect:
+    state:
+      /draft: ""
+      /messages:
+        - {role: user, text: "What is the capital of France?"}
+        - {role: assistant, text: Paris.}
+        - {role: user, text: "How many people live there?"}
+        - {role: assistant, text: About 2.1 million.}
+    prompts:
+      - ["What is the capital of France?"]
+      - ["What is the capital of France?", Paris., "How many people live there?"]
+
+- id: recipe
+  tier: complex
+  description: >-
+    Scales a recipe. /ingredients is a list of objects with `name`, `amount`
+    and `unit`, for 2 servings: flour 200 g, milk 300 ml and eggs 2 pieces. A
+    slider bound to /servings goes from 1 to 12, starting at 2. A button sends
+    `scale`, which stores at /scaled the ingredients with each amount, as a
+    number, for the chosen servings (the amount times servings divided by 2).
+    Each scaled ingredient shows its name, amount and unit.
+  script:
+    - {fill: /servings, value: 6}
+    - {press: scale}
+  expect:
+    state:
+      /scaled:
+        - {name: flour, amount: 600, unit: g}
+        - {name: milk, amount: 900, unit: ml}
+        - {name: eggs, amount: 6, unit: pieces}

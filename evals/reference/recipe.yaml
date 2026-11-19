@@ -1,0 +1,67 @@
+data:
+  ingredients:
+  - name: flour
+    amount: 200
+    unit: g
+  - name: milk
+    amount: 300
+    unit: ml
+  - name: eggs
+    amount: 2
+    unit: pieces
+  servings: 2
+  scaled: []
+components:
+- id: root
+  component: Column
+  children:
+  - servings
+  - scale
+  - scaled
+- id: servings
+  component: Slider
+  label: Servings
+  min: 1
+  max: 12
+  value:
+    '@path': /servings
+- id: scale
+  component: Button
+  child: scale_label
+  action:
+    event:
+      name: scale
+      context:
+        servings:
+          '@path': /servings
+- id: scale_label
+  component: Text
+  text: Scale
+- id: scaled
+  component: List
+  children:
+    path: /scaled
+    componentId: ingredient
+- id: ingredient
+  component: Row
+  children:
+  - ingredient_name
+  - ingredient_amount
+  - ingredient_unit
+- id: ingredient_name
+  component: Text
+  text:
+    '@path': name
+- id: ingredient_amount
+  component: Text
+  text:
+    '@path': amount
+- id: ingredient_unit
+  component: Text
+  text:
+    '@path': unit
+handlers:
+  scale: |
+    def handle(state, event):
+        scaled = [{**i, "amount": i["amount"] * event["servings"] / 2} for i in state["ingredients"]]
+        return {**state, "scaled": scaled}

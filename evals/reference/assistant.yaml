@@ -1,0 +1,53 @@
+data:
+  messages: []
+  draft: ''
+components:
+- id: root
+  component: Column
+  children:
+  - messages
+  - draft
+  - send
+- id: messages
+  component: List
+  children:
+    path: /messages
+    componentId: message
+- id: message
+  component: Row
+  children:
+  - message_role
+  - message_text
+- id: message_role
+  component: Text
+  text:
+    '@path': role
+- id: message_text
+  component: Text
+  text:
+    '@path': text
+- id: draft
+  component: TextField
+  label: Message
+  value:
+    '@path': /draft
+- id: send
+  component: Button
+  child: send_label
+  action:
+    event:
+      name: send
+      context:
+        text:
+          '@path': /draft
+- id: send_label
+  component: Text
+  text: Send
+handlers:
+  send: |
+    def handle(state, event):
+        messages = state["messages"] + [{"role": "user", "text": event["text"]}]
+        conversation = "\n".join(m["role"] + ": " + m["text"] for m in messages)
+        reply = complete(conversation)
+        messages = messages + [{"role": "assistant", "text": reply}]
+        return {**state, "messages": messages, "draft": ""}

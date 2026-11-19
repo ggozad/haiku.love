@@ -31,7 +31,7 @@ haiku/                   # NO __init__.py (implicit namespace package)
     ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; build()
     └── telemetry.py     # configure_logfire(): whether a token was found
 evals/
-├── cases.yaml           # the build eval's cases: description, grants, fixture, script, expected state and files
+├── cases.yaml           # the build eval's cases (tiers state, lists, host, screens, complex): description, grants, fixture, script, expected state, files and prompts
 ├── reference/           # a hand-written app per case; tests/test_evals.py proves each passes its case
 ├── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
 └── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`

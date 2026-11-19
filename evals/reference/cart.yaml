@@ -1,0 +1,105 @@
+data:
+  products:
+  - name: Tea
+    price: 3
+  - name: Coffee
+    price: 4
+  - name: Cake
+    price: 5
+  cart: []
+  total: 0
+components:
+- id: root
+  component: Column
+  children:
+  - products
+  - cart
+  - total
+- id: products
+  component: List
+  children:
+    path: /products
+    componentId: product
+- id: product
+  component: Card
+  child: product_body
+- id: product_body
+  component: Column
+  children:
+  - product_name
+  - product_price
+  - add
+- id: product_name
+  component: Text
+  text:
+    '@path': name
+- id: product_price
+  component: Text
+  text:
+    '@path': price
+- id: add
+  component: Button
+  child: add_label
+  action:
+    event:
+      name: add
+      context:
+        name:
+          '@path': name
+        price:
+          '@path': price
+- id: add_label
+  component: Text
+  text: Add
+- id: cart
+  component: List
+  children:
+    path: /cart
+    componentId: line
+- id: line
+  component: Row
+  children:
+  - line_name
+  - line_quantity
+  - remove
+- id: line_name
+  component: Text
+  text:
+    '@path': name
+- id: line_quantity
+  component: Text
+  text:
+    '@path': quantity
+- id: remove
+  component: Button
+  child: remove_label
+  action:
+    event:
+      name: remove
+      context:
+        name:
+          '@path': name
+- id: remove_label
+  component: Text
+  text: Remove
+- id: total
+  component: Text
+  text:
+    '@path': /total
+handlers:
+  add: |
+    def handle(state, event):
+        cart = [dict(line) for line in state["cart"]]
+        for line in cart:
+            if line["name"] == event["name"]:
+                line["quantity"] += 1
+                break
+        else:
+            cart.append({"name": event["name"], "price": event["price"], "quantity": 1})
+        total = sum(line["price"] * line["quantity"] for line in cart)
+        return {**state, "cart": cart, "total": total}
+  remove: |
+    def handle(state, event):
+        cart = [line for line in state["cart"] if line["name"] != event["name"]]
+        total = sum(line["price"] * line["quantity"] for line in cart)
+        return {**state, "cart": cart, "total": total}

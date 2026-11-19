@@ -1,0 +1,57 @@
+data:
+  notes:
+  - text: buy milk
+  - text: call Ana
+  - text: pay rent
+components:
+- id: root
+  component: Column
+  children:
+  - notes
+  - clear_all
+- id: notes
+  component: List
+  children:
+    path: /notes
+    componentId: note
+- id: note
+  component: Text
+  text:
+    '@path': text
+- id: clear_all
+  component: Modal
+  trigger: open
+  content: confirm_body
+- id: open
+  component: Button
+  child: open_label
+  action:
+    event:
+      name: open_confirm
+- id: open_label
+  component: Text
+  text: Clear all
+- id: confirm_body
+  component: Column
+  children:
+  - question
+  - 'yes'
+- id: question
+  component: Text
+  text: Clear every note?
+- id: 'yes'
+  component: Button
+  child: yes_label
+  action:
+    event:
+      name: clear
+- id: yes_label
+  component: Text
+  text: Yes, clear
+handlers:
+  open_confirm: |
+    def handle(state, event):
+        return state
+  clear: |
+    def handle(state, event):
+        return {**state, "notes": []}
