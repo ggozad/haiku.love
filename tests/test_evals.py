@@ -235,6 +235,11 @@ def test_identity_records_the_revision_and_the_model():
     assert isinstance(found["git_dirty"], bool)
     assert found["model"] == "small"
     assert found["model_id"] == "m"
+    assert found["output"] == "tool"
+    assert (
+        identity("small", config.model_copy(update={"output": "native"}))["output"]
+        == "native"
+    )
     assert (
         found["config_hash"]
         != identity("small", config.model_copy(update={"temperature": 0.1}))[

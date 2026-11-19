@@ -6,5 +6,6 @@ models:
       chat_template_kwargs:
         reasoning_effort: low
   gemma:
-    model: gemma4:e4b-mlx
-    base_url: http://localhost:11434/v1
+    model: gemma4:e4b
+    base_url: http://ollama-box:11434/v1
+    output: native

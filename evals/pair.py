@@ -44,6 +44,8 @@ def load(path: Path) -> list[dict[str, Any]]:
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     seen: set[str] = set()
     for row in rows:
+        if "output" not in row["metadata"]:
+            raise Refused(f"{path} does not record its output mode")
         if row["id"] in seen:
             raise Refused(f"{path} holds case '{row['id']}' twice")
         seen.add(row["id"])
@@ -90,9 +92,13 @@ def pair(treated: list[dict[str, Any]], baseline: list[dict[str, Any]]) -> Paire
         b=b,
         c=c,
         p=mcnemar_exact(b, c),
-        treated_model=treated[0]["metadata"]["model"],
-        baseline_model=baseline[0]["metadata"]["model"],
+        treated_model=label(treated[0]["metadata"]),
+        baseline_model=label(baseline[0]["metadata"]),
     )
+
+
+def label(metadata: dict[str, Any]) -> str:
+    return f"{metadata['model']}/{metadata['output']}"
 
 
 def render(result: Paired) -> str:

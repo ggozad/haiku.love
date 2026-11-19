@@ -64,3 +64,29 @@ models:
 
     with pytest.raises(ValidationError, match="temprature"):
         load_config(path)
+
+
+def test_a_model_builds_with_tool_output_unless_told_otherwise(tmp_path: Path):
+    path = tmp_path / "haiku.love.yaml"
+    path.write_text(
+        """
+models:
+  a: {model: m, base_url: "http://localhost:1/v1"}
+  b: {model: m, base_url: "http://localhost:1/v1", output: native}
+"""
+    )
+
+    config = load_config(path)
+
+    assert config.models["a"].output == "tool"
+    assert config.models["b"].output == "native"
+
+
+def test_an_unknown_output_mode_is_rejected(tmp_path: Path):
+    path = tmp_path / "haiku.love.yaml"
+    path.write_text(
+        'models:\n  a: {model: m, base_url: "http://localhost:1/v1", output: text}\n'
+    )
+
+    with pytest.raises(ValidationError, match="output"):
+        load_config(path)

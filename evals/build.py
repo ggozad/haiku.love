@@ -259,6 +259,7 @@ def identity(name: str, config: ModelConfig) -> dict[str, Any]:
         ],
         "model": name,
         "model_id": config.model,
+        "output": config.output,
     }
 
 
@@ -286,7 +287,10 @@ async def main(argv: list[str]) -> None:  # pragma: no cover - needs a real mode
         f"{args.model} ({config.model}) at {metadata['git_sha'][:12]}"
         f"{' dirty' if metadata['git_dirty'] else ''}, {len(cases)} cases"
     )
-    async with AsyncMonty() as pool, builder(chat_model(config)) as agent:
+    async with (
+        AsyncMonty() as pool,
+        builder(chat_model(config), output=config.output) as agent,
+    ):
         path = await run(
             agent,
             pool,

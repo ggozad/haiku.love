@@ -16,7 +16,7 @@ def row(
         "ui_valid": scores.get("ui_valid", True),
         "logic_runs": scores.get("logic_runs", True),
         "behaves": behaves,
-        "metadata": {"model": "m"},
+        "metadata": {"model": "m", "output": "tool"},
     }
 
 
@@ -107,3 +107,19 @@ def test_pair_refuses_runs_with_no_shared_case(
 ):
     with pytest.raises(Refused, match="no case in common"):
         pair(treated, baseline)
+
+
+def test_render_labels_each_arm_by_model_and_output():
+    native = [{**row("a", True), "metadata": {"model": "m", "output": "native"}}]
+
+    text = render(pair(native, [row("a", True)]))
+
+    assert "treated m/native, baseline m/tool" in text
+
+
+def test_load_refuses_a_run_that_does_not_record_its_output(tmp_path: Path):
+    old = {**row("a", True), "metadata": {"model": "m"}}
+    path = written(tmp_path / "m.abc.jsonl", [old])
+
+    with pytest.raises(Refused, match="does not record its output mode"):
+        load(path)

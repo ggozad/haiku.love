@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Any
 
@@ -6,6 +7,7 @@ import yaml
 from pydantic_ai import (
     ModelMessage,
     ModelResponse,
+    TextPart,
     ToolCallPart,
     ToolReturnPart,
     UnexpectedModelBehavior,
@@ -147,3 +149,32 @@ async def test_qwen_builds_a_valid_counter(
 
     assert await validation_errors(pool, app) == []
     assert app.handlers
+
+
+def recording_mode(app: dict[str, Any]) -> tuple[FunctionModel, list[str]]:
+    modes: list[str] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        modes.append(info.model_request_parameters.output_mode)
+        if info.output_tools:
+            return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, app)])
+        return ModelResponse(parts=[TextPart(json.dumps(app))])
+
+    return FunctionModel(respond), modes
+
+
+async def test_builder_asks_for_tool_output_by_default(pool: AsyncMonty):
+    model, modes = recording_mode(COUNTER)
+
+    await build(builder(model), pool, "A counter", grants=[])
+
+    assert modes == ["tool"]
+
+
+async def test_builder_asks_for_native_output_when_told(pool: AsyncMonty):
+    model, modes = recording_mode(COUNTER)
+
+    app = await build(builder(model, output="native"), pool, "A counter", grants=[])
+
+    assert app == App.model_validate(COUNTER)
+    assert modes == ["native"]

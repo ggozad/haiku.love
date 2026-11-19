@@ -1,6 +1,7 @@
 import json
+from typing import Literal
 
-from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai import Agent, ModelRetry, NativeOutput, RunContext
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.profiles.openai import OpenAIModelProfile
@@ -59,12 +60,14 @@ def chat_model(config: ModelConfig) -> OpenAIChatModel:
     )
 
 
-def builder(model: Model, retries: int = 3) -> Agent[AsyncMonty, App]:
+def builder(
+    model: Model, retries: int = 3, output: Literal["tool", "native"] = "tool"
+) -> Agent[AsyncMonty, App]:
     """An agent that builds an App, sending back every invalid one with its errors."""
     agent = Agent(
         model,
         deps_type=AsyncMonty,
-        output_type=App,
+        output_type=NativeOutput(App) if output == "native" else App,
         instructions=INSTRUCTIONS,
         retries={"output": retries},
     )

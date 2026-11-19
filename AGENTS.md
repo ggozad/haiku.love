@@ -35,7 +35,7 @@ evals/
 ├── reference/           # a hand-written app per case; tests/test_evals.py proves each passes its case
 ├── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
 └── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
-haiku.love.yaml          # the models: qwen (gpu-box), gemma (local Ollama)
+haiku.love.yaml          # the models: qwen (gpu-box, tool output), gemma (ollama-box's Ollama, native output)
 tests/apps/              # hand-written apps with a script and the expected state; the browser runtime runs them too
 ```
 
@@ -137,7 +137,13 @@ Each entry is the trap and what to do.
 - **`OpenAIProvider` sends `OPENAI_API_KEY` from the environment** to any
   `base_url` when no key is given. `chat_model` passes an explicit placeholder
   so a real key never reaches gpu-box or Ollama, or a cassette.
-- **Ollama's tag for the small Gemma is `gemma4:e4b-mlx`.**
+- **Ollama's gemma4 tool-call parser drops a call holding A2UI's `@path`.**
+  Gemma writes the key as `'@path'` in its native call format, the parse
+  fails (`gemma4 tool call parsing failed` in Ollama's server log) and the
+  reply arrives empty. Gemma models run with `output: native`.
+- **`ollama-box` (tailnet) serves Ollama** at `http://ollama-box:11434/v1`. Its
+  `gemma4:e4b` is GGUF Q4_K_M; the laptop's `gemma4:e4b-mlx` is a different
+  quantization, so runs on the two do not pair.
 - **ty treats `dict` as invariant:** type read-only parameters that accept
   subtype dicts as `Mapping[...]`.
 
@@ -165,9 +171,10 @@ uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baselin
   raises `Incomplete` and leaves the `.partial` file. Each row carries the case `id`, the
   case `fingerprint`, the scores, the app, the final state, request, retry and
   token counts, and the run metadata: `git_sha`, `git_dirty`, `config_hash`,
-  `model`, `model_id`, `limit`. `evals/results/` is not committed.
-- `evals.pair` pairs two finished runs on case id. It refuses a `.partial`
-  file, a file holding a case twice, and a shared case whose fingerprint
+  `model`, `model_id`, `output`, `limit`. `evals/results/` is not committed.
+- `evals.pair` pairs two finished runs on case id and labels each arm
+  `model/output`. It refuses a `.partial` file, a file without `output` in its
+  metadata, a file holding a case twice, and a shared case whose fingerprint
   differs. It compares the shared cases and names the ones in one file only.
 - A new case gets a reference app in `evals/reference/`, and the reference
   must pass. Changing a case changes its fingerprint, so runs before and after
