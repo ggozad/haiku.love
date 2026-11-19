@@ -24,7 +24,7 @@ uv run ruff check && uv run ruff format   # Lint and format Python
 haiku/                   # NO __init__.py (implicit namespace package)
 └── love/
     ├── config.py        # Config: named models from haiku.love.yaml, unknown fields rejected; load_config()
-    ├── app.py           # App: data, one A2UI surface, a Monty handler per action; validation_errors(); LIMITS
+    ├── app.py           # App: data, one A2UI surface, a Monty handler per action; validation_errors(), A2UI errors one line per problem; LIMITS
     ├── host.py          # Host: deterministic read_file/write_file/fetch/complete from a Fixture, only the granted ones
     ├── runtime.py       # act(): one handler in Monty, the new state or HandlerFailed
     ├── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer; the state per step; NotReachable, Rejected

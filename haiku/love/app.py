@@ -1,3 +1,4 @@
+import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -57,9 +58,11 @@ def action_names(components: list[dict[str, Any]]) -> Iterator[str]:
 
 async def validation_errors(pool: AsyncMonty, app: App) -> list[str]:
     """Why the app cannot run: A2UI errors, actions with no handler, handlers that do not load."""
+    by_id = {c["id"]: c for c in app.components if isinstance(c.get("id"), str)}
     errors = [
-        f"A2UI: {error['error']['message']}"
+        f"A2UI: {line}"
         for error in processor().process_messages_with_errors(operations(app))
+        for line in readable(error["error"], by_id)
     ]
     errors += [
         f"action '{name}' has no handler"
@@ -74,6 +77,96 @@ async def validation_errors(pool: AsyncMonty, app: App) -> list[str]:
         except MontyError as error:
             errors.append(f"handler '{name}': {describe(error)}")
     return errors
+
+
+# Each failing component's lines start with its type, the first also with "Validation failed for component".
+COMPONENT_PREFIX = re.compile(
+    r"^(Validation failed for component )?'[^']*': (?=components\.)"
+)
+COMPONENT_ID = re.compile(r"^components\.([^.:\s]+)")
+DIAGNOSTIC = re.compile(
+    r"^components\.(?P<id>[^.:\s]+)\.?(?P<path>[^:]*): (?P<problem>.*)$"
+)
+VALIDATOR = re.compile(r"(function-(after|before|wrap|plain)|list)\[")
+BRANCHES = {"ActionEventWrapper": "event", "ActionFunctionCallWrapper": "functionCall"}
+
+
+def readable(error: dict[str, Any], components: dict[str, dict[str, Any]]) -> list[str]:
+    """One line per problem, without pydantic's validator names.
+
+    Lines about the union alternative an action does not take are dropped,
+    unless that would drop them all. Anything not shaped as a component
+    diagnostic passes through unchanged.
+    """
+    message = error["message"]
+    if error.get("code") != "VALIDATION_FAILED":
+        return [message]
+    lines: list[str] = []
+    dropped: list[str] = []
+    for raw in message.splitlines():
+        stripped = COMPONENT_PREFIX.sub("", raw)
+        named = COMPONENT_ID.match(stripped)
+        component = components.get(named[1], {}) if named else {}
+        line, branches = without_validators(stripped, keys_of(component))
+        found = DIAGNOSTIC.match(line)
+        if found is None:
+            lines.append(raw)
+            continue
+        action = component.get("action")
+        taken = {"event", "functionCall"} & (
+            action.keys() if isinstance(action, dict) else set()
+        )
+        path = f" {found['path']}" if found["path"] else ""
+        rewritten = f"component '{found['id']}'{path}: {found['problem']}"
+        if len(taken) == 1 and branches and not branches & taken:
+            dropped.append(rewritten)
+        else:
+            lines.append(rewritten)
+    return lines or dropped
+
+
+def keys_of(value: Any) -> set[str]:
+    """Every key in a JSON value, at any depth."""
+    if isinstance(value, dict):
+        return set(value) | {k for v in value.values() for k in keys_of(v)}
+    if isinstance(value, list):
+        return {k for v in value for k in keys_of(v)}
+    return set()
+
+
+def without_validators(text: str, keys: set[str]) -> tuple[str, set[str]]:
+    """The text with pydantic's `name[...]` validator segments removed, and the union branches they named.
+
+    A segment that is one of the component's own `keys` is a property, and stays.
+    """
+    kept: list[str] = []
+    branches: set[str] = set()
+    i = 0
+    while i < len(text):
+        found = VALIDATOR.match(text, i)
+        if found is None or (i > 0 and text[i - 1] not in ".'"):
+            kept.append(text[i])
+            i += 1
+            continue
+        depth, j = 0, found.end() - 1
+        while j < len(text):
+            depth += {"[": 1, "]": -1}.get(text[j], 0)
+            if depth == 0:
+                break
+            j += 1
+        else:
+            kept.append(text[i:])
+            break
+        if text[i : j + 1] in keys:
+            kept.append(text[i : j + 1])
+            i = j + 1
+            continue
+        inner = text[found.end() : j]
+        branches |= {branch for name, branch in BRANCHES.items() if name in inner}
+        i = j + 1
+    cleaned = re.sub(r"\.{2,}", ".", "".join(kept))
+    cleaned = cleaned.replace(".:", ":").replace(".'", "'").replace("'.", "'")
+    return cleaned, branches
 
 
 def describe(error: MontyError) -> str:
