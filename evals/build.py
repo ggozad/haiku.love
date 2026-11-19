@@ -67,8 +67,10 @@ class BuildCase(BaseModel):
     expect: Expect
 
     def fingerprint(self) -> str:
-        definition = self.model_dump_json(exclude={"id"})
-        return hashlib.sha256(definition.encode()).hexdigest()[:16]
+        """A hash of the case as written: fields left at their default do not count."""
+        definition = self.model_dump(mode="json", exclude={"id"}, exclude_defaults=True)
+        canonical = json.dumps(definition, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode()).hexdigest()[:16]
 
 
 class Incomplete(Exception):

@@ -179,7 +179,8 @@ uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baselin
   differs. It compares the shared cases and names the ones in one file only.
 - A new case gets a reference app in `evals/reference/`, and the reference
   must pass. Changing a case changes its fingerprint, so runs before and after
-  do not pair on it.
+  do not pair on it. Fields left at their default do not count, so a new
+  model field with a default leaves every fingerprint alone.
 
 ## Planning and Commits
 

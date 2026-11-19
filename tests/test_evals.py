@@ -320,3 +320,8 @@ async def test_an_exhausted_build_records_every_retry(
     assert result.retries == 2
     assert all("increment" in error for error in result.retry_errors)
     assert len(result.retry_errors) == 2
+
+
+def test_the_fingerprint_counts_only_what_the_case_writes():
+    # Pinned: a field added to a step or case model with a default must not move it.
+    assert counter().fingerprint() == "1a8f4d07f0e5fa00"
