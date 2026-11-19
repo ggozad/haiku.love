@@ -1,0 +1,43 @@
+data:
+  note: ''
+components:
+- id: root
+  component: Column
+  children:
+  - note
+  - save
+  - load
+- id: note
+  component: TextField
+  label: Note
+  value:
+    '@path': /note
+- id: save
+  component: Button
+  child: save_label
+  action:
+    event:
+      name: save
+      context:
+        note:
+          '@path': /note
+- id: save_label
+  component: Text
+  text: Save
+- id: load
+  component: Button
+  child: load_label
+  action:
+    event:
+      name: load
+- id: load_label
+  component: Text
+  text: Load
+handlers:
+  save: |
+    def handle(state, event):
+        write_file("notes.txt", event["note"])
+        return state
+  load: |
+    def handle(state, event):
+        return {**state, "note": read_file("notes.txt")}

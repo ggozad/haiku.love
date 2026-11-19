@@ -1,0 +1,234 @@
+# Each case: a description that fixes the data paths and action names, the
+# host functions granted and their fixture, a script of user steps, and the
+# values expected after it. evals/reference/<id>.yaml solves each one.
+
+- id: counter
+  tier: state
+  description: >-
+    A counter. Keep the count at /count, starting at 0. One button sends the
+    action `increment`, which adds one; another sends `decrement`, which
+    subtracts one.
+  script:
+    - {press: increment}
+    - {press: increment}
+    - {press: increment}
+    - {press: decrement}
+  expect:
+    state: {/count: 2}
+
+- id: greeting
+  tier: state
+  description: >-
+    Greets the user. A text field is bound to /name, starting empty. A button
+    sends `greet`, which stores "Hello, <name>!" at /greeting.
+  script:
+    - {fill: /name, value: Ada}
+    - {press: greet}
+  expect:
+    state: {/greeting: "Hello, Ada!"}
+
+- id: tip
+  tier: state
+  description: >-
+    A tip calculator. The user types the bill into a text field bound to
+    /bill and the tip percentage into one bound to /percent, both starting
+    empty. A button sends `calculate`, which stores the tip as a number at
+    /tip, rounded to two decimals.
+  script:
+    - {fill: /bill, value: "80"}
+    - {fill: /percent, value: "15"}
+    - {press: calculate}
+  expect:
+    state: {/tip: 12.0}
+
+- id: temperature
+  tier: state
+  description: >-
+    Converts Celsius to Fahrenheit. A text field is bound to /celsius,
+    starting empty. A button sends `convert`, which stores the temperature in
+    Fahrenheit as a number at /fahrenheit.
+  script:
+    - {fill: /celsius, value: "100"}
+    - {press: convert}
+  expect:
+    state: {/fahrenheit: 212.0}
+
+- id: todo
+  tier: lists
+  description: >-
+    A todo list. The items are at /items, a list of objects with `text` and
+    `done`, starting empty. A text field is bound to /draft, starting empty,
+    and a button sends `add`, which appends the draft as a new item that is
+    not done and clears /draft. Each item shows its text and a button that
+    sends `toggle`, which flips that item's `done`.
+  script:
+    - {fill: /draft, value: milk}
+    - {press: add}
+    - {fill: /draft, value: eggs}
+    - {press: add}
+    - {press: toggle, item: 1}
+  expect:
+    state:
+      /draft: ""
+      /items: [{text: milk, done: false}, {text: eggs, done: true}]
+
+- id: shopping
+  tier: lists
+  description: >-
+    A shopping list. The items are at /items, a list of objects with a
+    `name`, starting with bread, milk and eggs. Each item shows its name and
+    a button that sends `remove`, which deletes that item from the list.
+  script:
+    - {press: remove, item: 1}
+  expect:
+    state:
+      /items: [{name: bread}, {name: eggs}]
+
+- id: poll
+  tier: lists
+  description: >-
+    A poll. The options are at /options, a list of objects with `label` and
+    `votes`: Tea, Coffee and Water, each with 0 votes. Each option shows its
+    label, its votes and a button that sends `vote`, which adds one to that
+    option's votes.
+  script:
+    - {press: vote, item: 1}
+    - {press: vote, item: 1}
+    - {press: vote, item: 0}
+  expect:
+    state:
+      /options/0/votes: 1
+      /options/1/votes: 2
+      /options/2/votes: 0
+
+- id: expenses
+  tier: lists
+  description: >-
+    An expense tracker. Text fields are bound to /description and /amount,
+    both starting empty. A button sends `add`, which appends an object with
+    `description` and `amount` (as a number) to /expenses, starting empty,
+    clears both fields, and stores the sum of all amounts as a number at
+    /total, starting at 0.
+  script:
+    - {fill: /description, value: coffee}
+    - {fill: /amount, value: "3.5"}
+    - {press: add}
+    - {fill: /description, value: lunch}
+    - {fill: /amount, value: "12"}
+    - {press: add}
+  expect:
+    state:
+      /total: 15.5
+      /expenses/1: {description: lunch, amount: 12}
+      /amount: ""
+
+- id: notes
+  tier: host
+  description: >-
+    A note kept in a file. A text field is bound to /note, starting empty. A
+    button sends `save`, which writes the note to the file notes.txt; another
+    sends `load`, which reads notes.txt into /note.
+  grants: [read_file, write_file]
+  script:
+    - {fill: /note, value: buy milk}
+    - {press: save}
+    - {fill: /note, value: ""}
+    - {press: load}
+  expect:
+    state: {/note: buy milk}
+    files: {notes.txt: buy milk}
+
+- id: journal
+  tier: host
+  description: >-
+    A journal kept in the file journal.txt, which already holds earlier
+    entries, one per line, each ending in a newline. A text field is bound to
+    /entry, starting empty. A button sends `append`, which adds the entry as a
+    new line at the end of journal.txt, keeping what is there, and clears
+    /entry.
+  grants: [read_file, write_file]
+  fixture:
+    files: {journal.txt: "day one\n"}
+  script:
+    - {fill: /entry, value: day two}
+    - {press: append}
+  expect:
+    state: {/entry: ""}
+    files: {journal.txt: "day one\nday two\n"}
+
+- id: weather
+  tier: host
+  description: >-
+    Shows the weather. A text field is bound to /city, starting empty. A
+    button sends `check`, which fetches https://weather.example/<city> and
+    stores the response body at /report.
+  grants: [fetch]
+  fixture:
+    responses: {"https://weather.example/Athens": "Sunny, 24°C"}
+  script:
+    - {fill: /city, value: Athens}
+    - {press: check}
+  expect:
+    state: {/report: "Sunny, 24°C"}
+
+- id: exchange
+  tier: host
+  description: >-
+    Converts euros to dollars. A text field is bound to /euros, starting
+    empty. A button sends `convert`, which fetches
+    https://rates.example/eur-usd, whose body is JSON such as {"rate": 1.08},
+    and stores the euros times the rate as a number at /dollars, rounded to
+    two decimals.
+  grants: [fetch]
+  fixture:
+    responses: {"https://rates.example/eur-usd": '{"rate": 1.1}'}
+  script:
+    - {fill: /euros, value: "20"}
+    - {press: convert}
+  expect:
+    state: {/dollars: 22.0}
+
+- id: summary
+  tier: host
+  description: >-
+    Summarises text with a language model. A text field is bound to /text,
+    starting empty. A button sends `summarise`, which asks the model to
+    summarise the text and stores its reply at /summary.
+  grants: [complete]
+  fixture:
+    completions: [A short summary.]
+  script:
+    - {fill: /text, value: A long text about many things.}
+    - {press: summarise}
+  expect:
+    state: {/summary: A short summary.}
+
+- id: sentiment
+  tier: host
+  description: >-
+    Classifies the sentiment of a review with a language model. A text field
+    is bound to /review, starting empty. A button sends `classify`, which asks
+    the model whether the review is positive or negative and stores its reply
+    at /sentiment, stripped of surrounding whitespace and in lower case.
+  grants: [complete]
+  fixture:
+    completions: [" Positive\n"]
+  script:
+    - {fill: /review, value: I loved it.}
+    - {press: classify}
+  expect:
+    state: {/sentiment: positive}
+
+- id: tabs
+  tier: screens
+  description: >-
+    A counter on two tabs. The first tab, Counter, shows /count, starting at
+    0, and a button that sends `increment`. The second tab, Settings, has a
+    text field bound to /step, starting as "1". `increment` adds the step, as
+    a number, to /count.
+  script:
+    - {fill: /step, value: "5"}
+    - {press: increment}
+    - {press: increment}
+  expect:
+    state: {/count: 10}

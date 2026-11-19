@@ -1,0 +1,35 @@
+data:
+  city: ''
+  report: ''
+components:
+- id: root
+  component: Column
+  children:
+  - city
+  - check
+  - report
+- id: city
+  component: TextField
+  label: City
+  value:
+    '@path': /city
+- id: check
+  component: Button
+  child: check_label
+  action:
+    event:
+      name: check
+      context:
+        city:
+          '@path': /city
+- id: check_label
+  component: Text
+  text: Check
+- id: report
+  component: Text
+  text:
+    '@path': /report
+handlers:
+  check: |
+    def handle(state, event):
+        return {**state, "report": fetch("https://weather.example/" + event["city"])}

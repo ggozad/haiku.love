@@ -1,0 +1,30 @@
+data:
+  entry: ''
+components:
+- id: root
+  component: Column
+  children:
+  - entry
+  - append
+- id: entry
+  component: TextField
+  label: Entry
+  value:
+    '@path': /entry
+- id: append
+  component: Button
+  child: append_label
+  action:
+    event:
+      name: append
+      context:
+        entry:
+          '@path': /entry
+- id: append_label
+  component: Text
+  text: Append
+handlers:
+  append: |
+    def handle(state, event):
+        write_file("journal.txt", read_file("journal.txt") + event["entry"] + "\n")
+        return {**state, "entry": ""}

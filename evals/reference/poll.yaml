@@ -1,0 +1,49 @@
+data:
+  options:
+  - label: Tea
+    votes: 0
+  - label: Coffee
+    votes: 0
+  - label: Water
+    votes: 0
+components:
+- id: root
+  component: Column
+  children:
+  - options
+- id: options
+  component: List
+  children:
+    path: /options
+    componentId: option
+- id: option
+  component: Row
+  children:
+  - option_label
+  - option_votes
+  - vote
+- id: option_label
+  component: Text
+  text:
+    '@path': label
+- id: option_votes
+  component: Text
+  text:
+    '@path': votes
+- id: vote
+  component: Button
+  child: vote_label
+  action:
+    event:
+      name: vote
+      context:
+        label:
+          '@path': label
+- id: vote_label
+  component: Text
+  text: Vote
+handlers:
+  vote: |
+    def handle(state, event):
+        options = [{**o, "votes": o["votes"] + 1} if o["label"] == event["label"] else o for o in state["options"]]
+        return {**state, "options": options}

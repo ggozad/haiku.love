@@ -1,0 +1,62 @@
+data:
+  draft: ''
+  items: []
+components:
+- id: root
+  component: Column
+  children:
+  - draft
+  - add
+  - items
+- id: draft
+  component: TextField
+  label: New item
+  value:
+    '@path': /draft
+- id: add
+  component: Button
+  child: add_label
+  action:
+    event:
+      name: add
+      context:
+        text:
+          '@path': /draft
+- id: add_label
+  component: Text
+  text: Add
+- id: items
+  component: List
+  children:
+    path: /items
+    componentId: item
+- id: item
+  component: Row
+  children:
+  - item_text
+  - toggle
+- id: item_text
+  component: Text
+  text:
+    '@path': text
+- id: toggle
+  component: Button
+  child: toggle_label
+  action:
+    event:
+      name: toggle
+      context:
+        text:
+          '@path': text
+- id: toggle_label
+  component: Text
+  text: Done
+handlers:
+  add: |
+    def handle(state, event):
+        items = state["items"] + [{"text": event["text"], "done": False}]
+        return {**state, "items": items, "draft": ""}
+  toggle: |
+    def handle(state, event):
+        items = [{**i, "done": not i["done"]} if i["text"] == event["text"] else i for i in state["items"]]
+        return {**state, "items": items}

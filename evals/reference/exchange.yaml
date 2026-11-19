@@ -1,0 +1,37 @@
+data:
+  euros: ''
+  dollars: 0
+components:
+- id: root
+  component: Column
+  children:
+  - euros
+  - convert
+  - dollars
+- id: euros
+  component: TextField
+  label: Euros
+  value:
+    '@path': /euros
+- id: convert
+  component: Button
+  child: convert_label
+  action:
+    event:
+      name: convert
+      context:
+        euros:
+          '@path': /euros
+- id: convert_label
+  component: Text
+  text: Convert
+- id: dollars
+  component: Text
+  text:
+    '@path': /dollars
+handlers:
+  convert: |
+    def handle(state, event):
+        import json
+        rate = json.loads(fetch("https://rates.example/eur-usd"))["rate"]
+        return {**state, "dollars": round(float(event["euros"]) * rate, 2)}

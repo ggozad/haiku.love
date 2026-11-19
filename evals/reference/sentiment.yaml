@@ -1,0 +1,36 @@
+data:
+  review: ''
+  sentiment: ''
+components:
+- id: root
+  component: Column
+  children:
+  - review
+  - classify
+  - sentiment
+- id: review
+  component: TextField
+  label: Review
+  value:
+    '@path': /review
+- id: classify
+  component: Button
+  child: classify_label
+  action:
+    event:
+      name: classify
+      context:
+        review:
+          '@path': /review
+- id: classify_label
+  component: Text
+  text: Classify
+- id: sentiment
+  component: Text
+  text:
+    '@path': /sentiment
+handlers:
+  classify: |
+    def handle(state, event):
+        reply = complete("Is this review positive or negative? Answer with one word.\n" + event["review"])
+        return {**state, "sentiment": reply.strip().lower()}

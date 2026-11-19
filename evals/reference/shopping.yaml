@@ -1,0 +1,40 @@
+data:
+  items:
+  - name: bread
+  - name: milk
+  - name: eggs
+components:
+- id: root
+  component: Column
+  children:
+  - items
+- id: items
+  component: List
+  children:
+    path: /items
+    componentId: item
+- id: item
+  component: Row
+  children:
+  - item_name
+  - remove
+- id: item_name
+  component: Text
+  text:
+    '@path': name
+- id: remove
+  component: Button
+  child: remove_label
+  action:
+    event:
+      name: remove
+      context:
+        name:
+          '@path': name
+- id: remove_label
+  component: Text
+  text: Remove
+handlers:
+  remove: |
+    def handle(state, event):
+        return {**state, "items": [i for i in state["items"] if i["name"] != event["name"]]}

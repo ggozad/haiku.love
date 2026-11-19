@@ -1,0 +1,35 @@
+data:
+  celsius: ''
+  fahrenheit: 0
+components:
+- id: root
+  component: Column
+  children:
+  - celsius
+  - convert
+  - fahrenheit
+- id: celsius
+  component: TextField
+  label: Celsius
+  value:
+    '@path': /celsius
+- id: convert
+  component: Button
+  child: convert_label
+  action:
+    event:
+      name: convert
+      context:
+        celsius:
+          '@path': /celsius
+- id: convert_label
+  component: Text
+  text: Convert
+- id: fahrenheit
+  component: Text
+  text:
+    '@path': /fahrenheit
+handlers:
+  convert: |
+    def handle(state, event):
+        return {**state, "fahrenheit": float(event["celsius"]) * 9 / 5 + 32}

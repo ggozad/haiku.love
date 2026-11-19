@@ -1,0 +1,35 @@
+data:
+  name: ''
+  greeting: ''
+components:
+- id: root
+  component: Column
+  children:
+  - name
+  - greet
+  - greeting
+- id: name
+  component: TextField
+  label: Name
+  value:
+    '@path': /name
+- id: greet
+  component: Button
+  child: greet_label
+  action:
+    event:
+      name: greet
+      context:
+        name:
+          '@path': /name
+- id: greet_label
+  component: Text
+  text: Greet
+- id: greeting
+  component: Text
+  text:
+    '@path': /greeting
+handlers:
+  greet: |
+    def handle(state, event):
+        return {**state, "greeting": "Hello, " + event["name"] + "!"}

@@ -1,0 +1,264 @@
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from pydantic_ai import ModelMessage, ModelResponse, ToolCallPart, UserPromptPart
+from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_monty import AsyncMonty
+
+from evals.build import (
+    CASES,
+    BuildCase,
+    BuildFailed,
+    Incomplete,
+    Outcome,
+    identity,
+    load_cases,
+    lookup,
+    outcome,
+    run,
+    same,
+    score,
+)
+from haiku.love.app import App
+from haiku.love.builder import builder
+from haiku.love.config import ModelConfig
+from haiku.love.interaction import Played
+
+REFERENCE = Path(__file__).parent.parent / "evals" / "reference"
+
+
+def reference(case: BuildCase) -> dict[str, Any]:
+    return yaml.safe_load((REFERENCE / f"{case.id}.yaml").read_text())
+
+
+def answering(app: dict[str, Any]) -> FunctionModel:
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, app)])
+
+    return FunctionModel(respond)
+
+
+def refusing() -> FunctionModel:
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        raise ModelHTTPError(503, "m", "busy")
+
+    return FunctionModel(respond)
+
+
+def test_case_ids_are_unique():
+    ids = [case.id for case in load_cases()]
+
+    assert len(ids) == len(set(ids)) >= 15
+
+
+def test_every_case_has_a_reference():
+    assert {p.stem for p in REFERENCE.glob("*.yaml")} == {c.id for c in load_cases()}
+
+
+@pytest.mark.parametrize("case", load_cases(), ids=lambda c: c.id)
+async def test_the_reference_app_passes_its_case(pool: AsyncMonty, case: BuildCase):
+    result = await outcome(builder(answering(reference(case))), pool, case)
+
+    assert result.failure is None, result.failure
+    assert score(case, result) == {
+        "ui_valid": True,
+        "logic_runs": True,
+        "behaves": True,
+    }
+
+
+def test_lookup_follows_json_pointers():
+    state = {"a": [{"b/c": 1, "d~e": 2}]}
+
+    assert lookup(state, "/a/0/b~1c") == 1
+    assert lookup(state, "/a/0/d~0e") == 2
+    assert lookup(state, "") == state
+    for missing in ["/x", "/a/1", "/a/x", "/a/0/b~1c/z"]:
+        with pytest.raises(LookupError):
+            lookup(state, missing)
+
+
+def counter() -> BuildCase:
+    [case] = [c for c in load_cases() if c.id == "counter"]
+    return case
+
+
+def played(state: dict[str, Any]) -> Outcome:
+    app = App.model_validate(reference(counter()))
+    return Outcome(app=app, played=Played(state=state))
+
+
+def test_a_wrong_value_fails_only_behaves():
+    assert score(counter(), played({"count": 3})) == {
+        "ui_valid": True,
+        "logic_runs": True,
+        "behaves": False,
+    }
+
+
+def test_a_missing_value_fails_only_behaves():
+    assert score(counter(), played({}))["behaves"] is False
+
+
+def test_a_missing_file_fails_behaves():
+    [notes] = [c for c in load_cases() if c.id == "notes"]
+    result = Outcome(
+        app=App.model_validate(reference(notes)),
+        played=Played(state={"note": "buy milk"}),
+        files={},
+    )
+
+    assert score(notes, result)["behaves"] is False
+
+
+async def test_a_build_that_never_validates_fails_every_score(pool: AsyncMonty):
+    broken = {**reference(counter()), "handlers": {}}
+
+    result = await outcome(builder(answering(broken), retries=1), pool, counter())
+
+    assert result.app is None
+    assert result.failure is not None
+    assert result.failure.kind == "invalid"
+    assert result.requests == 2
+    assert result.retries == 1
+    assert score(counter(), result) == {
+        "ui_valid": False,
+        "logic_runs": False,
+        "behaves": False,
+    }
+
+
+async def test_a_provider_error_is_recorded(pool: AsyncMonty):
+    result = await outcome(builder(refusing()), pool, counter())
+
+    assert result.failure is not None
+    assert result.failure.kind == "provider"
+    assert "503" in result.failure.message
+
+
+async def test_any_other_error_is_recorded(pool: AsyncMonty):
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        raise ValueError("unexpected")
+
+    result = await outcome(builder(FunctionModel(respond)), pool, counter())
+
+    assert result.failure == BuildFailed(
+        kind="error", message="ValueError('unexpected')"
+    )
+
+
+async def test_a_failing_step_fails_logic_and_behaviour(pool: AsyncMonty):
+    app = reference(counter())
+    app["handlers"]["decrement"] = "def handle(state, event):\n    return 1 / 0\n"
+
+    result = await outcome(builder(answering(app)), pool, counter())
+
+    assert result.played is not None
+    assert result.played.failure is not None
+    assert score(counter(), result) == {
+        "ui_valid": True,
+        "logic_runs": False,
+        "behaves": False,
+    }
+
+
+async def test_run_writes_one_row_per_case_and_renames_the_file(
+    pool: AsyncMonty, tmp_path: Path
+):
+    cases = [c for c in load_cases() if c.id in {"counter", "greeting"}]
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        prompt = "".join(
+            str(part.content)
+            for part in messages[0].parts
+            if isinstance(part, UserPromptPart)
+        )
+        case = next(c for c in cases if c.description in prompt)
+        return ModelResponse(
+            parts=[ToolCallPart(info.output_tools[0].name, reference(case))]
+        )
+
+    path = await run(
+        builder(FunctionModel(respond)),
+        pool,
+        cases,
+        name="test",
+        results=tmp_path,
+        metadata={"model": "test"},
+    )
+
+    assert path.name.startswith("test.") and path.suffix == ".jsonl"
+    assert not list(tmp_path.glob("*.partial.jsonl"))
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert sorted(row["id"] for row in rows) == ["counter", "greeting"]
+    for row in rows:
+        assert row["behaves"] is True
+        assert (
+            row["fingerprint"]
+            == next(c for c in cases if c.id == row["id"]).fingerprint()
+        )
+        assert row["metadata"] == {"model": "test"}
+
+
+def test_the_fingerprint_follows_the_case_definition():
+    case = counter()
+    changed = case.model_copy(update={"description": case.description + " More."})
+
+    assert case.fingerprint() == counter().fingerprint()
+    assert case.fingerprint() != changed.fingerprint()
+
+
+def test_cases_load_from_the_repository_file():
+    assert CASES.exists()
+
+
+def test_same_compares_like_json():
+    assert same(12, 12.0)
+    assert not same(1, True)
+    assert not same(True, 1)
+    assert same({"a": [1, {"b": "x"}]}, {"a": [1.0, {"b": "x"}]})
+    assert not same({"a": 1}, {"a": 1, "b": 2})
+    assert not same([1], [1, 2])
+    assert not same("1", 1)
+
+
+def test_identity_records_the_revision_and_the_model():
+    config = ModelConfig(model="m", base_url="http://localhost:1/v1")
+
+    found = identity("small", config)
+
+    assert len(found["git_sha"]) == 40
+    assert isinstance(found["git_dirty"], bool)
+    assert found["model"] == "small"
+    assert found["model_id"] == "m"
+    assert (
+        found["config_hash"]
+        != identity("small", config.model_copy(update={"temperature": 0.1}))[
+            "config_hash"
+        ]
+    )
+
+
+async def test_run_finishes_no_file_when_a_case_has_no_row(
+    pool: AsyncMonty, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def broken(*args: Any) -> None:
+        raise RuntimeError("play broke")
+
+    monkeypatch.setattr("evals.build.play", broken)
+
+    with pytest.raises(Incomplete, match="counter"):
+        await run(
+            builder(answering(reference(counter()))),
+            pool,
+            [counter()],
+            name="test",
+            results=tmp_path,
+            metadata={},
+        )
+
+    assert not [p for p in tmp_path.iterdir() if not p.name.endswith(".partial.jsonl")]

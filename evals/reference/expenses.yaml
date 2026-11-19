@@ -1,0 +1,47 @@
+data:
+  description: ''
+  amount: ''
+  expenses: []
+  total: 0
+components:
+- id: root
+  component: Column
+  children:
+  - description
+  - amount
+  - add
+  - total
+- id: description
+  component: TextField
+  label: Description
+  value:
+    '@path': /description
+- id: amount
+  component: TextField
+  label: Amount
+  value:
+    '@path': /amount
+- id: add
+  component: Button
+  child: add_label
+  action:
+    event:
+      name: add
+      context:
+        description:
+          '@path': /description
+        amount:
+          '@path': /amount
+- id: add_label
+  component: Text
+  text: Add
+- id: total
+  component: Text
+  text:
+    '@path': /total
+handlers:
+  add: |
+    def handle(state, event):
+        expenses = state["expenses"] + [{"description": event["description"], "amount": float(event["amount"])}]
+        total = sum(e["amount"] for e in expenses)
+        return {**state, "expenses": expenses, "total": total, "description": "", "amount": ""}

@@ -34,7 +34,7 @@ The interface:
 
 The logic:
 - A handler is Python source that defines `def handle(state, event):`. `state` is the current data model, `event` the button's context. It returns the new data model, a JSON object holding every key the app needs, e.g. `return {{**state, "count": state["count"] + 1}}`.
-- Handlers run in a sandbox: plain Python, no imports. Call the host functions you are given like ordinary functions, never with `await`.
+- Handlers run in a sandbox: plain Python, where only json, math, re, datetime, collections and itertools can be imported. Call the host functions you are given like ordinary functions, never with `await`.
 
 Catalog:
 {json.dumps(CATALOG.to_json())}

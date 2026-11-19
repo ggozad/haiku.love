@@ -1,0 +1,45 @@
+data:
+  bill: ''
+  percent: ''
+  tip: 0
+components:
+- id: root
+  component: Column
+  children:
+  - bill
+  - percent
+  - calc
+  - tip
+- id: bill
+  component: TextField
+  label: Bill
+  value:
+    '@path': /bill
+- id: percent
+  component: TextField
+  label: Tip %
+  value:
+    '@path': /percent
+- id: calc
+  component: Button
+  child: calc_label
+  action:
+    event:
+      name: calculate
+      context:
+        bill:
+          '@path': /bill
+        percent:
+          '@path': /percent
+- id: calc_label
+  component: Text
+  text: Calculate
+- id: tip
+  component: Text
+  text:
+    '@path': /tip
+handlers:
+  calculate: |
+    def handle(state, event):
+        tip = float(event["bill"]) * float(event["percent"]) / 100
+        return {**state, "tip": round(tip, 2)}

@@ -1,0 +1,41 @@
+data:
+  count: 0
+  step: '1'
+components:
+- id: root
+  component: Tabs
+  tabs:
+  - title: Counter
+    child: counter
+  - title: Settings
+    child: step
+- id: counter
+  component: Column
+  children:
+  - count
+  - inc
+- id: count
+  component: Text
+  text:
+    '@path': /count
+- id: inc
+  component: Button
+  child: inc_label
+  action:
+    event:
+      name: increment
+      context:
+        step:
+          '@path': /step
+- id: inc_label
+  component: Text
+  text: +
+- id: step
+  component: TextField
+  label: Step
+  value:
+    '@path': /step
+handlers:
+  increment: |
+    def handle(state, event):
+        return {**state, "count": state["count"] + float(event["step"])}

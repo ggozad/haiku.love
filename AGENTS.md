@@ -27,8 +27,13 @@ haiku/                   # NO __init__.py (implicit namespace package)
     ├── app.py           # App: data, one A2UI surface, a Monty handler per action; validation_errors(); LIMITS
     ├── host.py          # Host: deterministic read_file/write_file/fetch/complete from a Fixture, only the granted ones
     ├── runtime.py       # act(): one handler in Monty, the new state or HandlerFailed
-    ├── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer, NotReachable
-    └── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; build()
+    ├── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer; the state per step; NotReachable, Rejected
+    ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; build()
+    └── telemetry.py     # configure_logfire(): whether a token was found
+evals/
+├── cases.yaml           # the build eval's cases: description, grants, fixture, script, expected state and files
+├── reference/           # a hand-written app per case; tests/test_evals.py proves each passes its case
+└── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
 haiku.love.yaml          # the models: qwen (gpu-box), gemma (local Ollama)
 tests/apps/              # hand-written apps with a script and the expected state; the browser runtime runs them too
 ```
@@ -134,6 +139,34 @@ Each entry is the trap and what to do.
 - **Ollama's tag for the small Gemma is `gemma4:e4b-mlx`.**
 - **ty treats `dict` as invariant:** type read-only parameters that accept
   subtype dicts as `Mapping[...]`.
+
+## Evaluations
+
+```bash
+uv run python -m evals.build --model qwen [--limit N] [--concurrency N] [--no-telemetry]
+```
+
+- Ask Yiorgis before a run, and tell the `evaluations` Claude session the
+  endpoint, concurrency and expected length before a run on gpu-box. Qwen3.8 on
+  gpu-box serves two requests at once.
+- A run checks that the endpoint serves the configured model and refuses to
+  start without a Logfire token (`LOGFIRE_TOKEN`, or `.logfire/` from
+  `logfire projects use`). `--no-telemetry` leaves Logfire unconfigured. `.env` is loaded.
+- Each case builds an app, plays its script through the surface, and scores
+  `ui_valid` (the build validated), `logic_runs` (every step ran) and
+  `behaves` (`logic_runs`, every expected value at its JSON pointer, every
+  expected file). A build that fails scores false on all three and stays in
+  the denominator, with its failure kind: `invalid` (retries exhausted),
+  `provider` or `error`.
+- Rows go to `evals/results/<model>.<run id>.partial.jsonl` as cases finish,
+  renamed to `.jsonl` when the run ends. A run without a row for every case
+  raises `Incomplete` and leaves the `.partial` file. Each row carries the case `id`, the
+  case `fingerprint`, the scores, the app, the final state, request, retry and
+  token counts, and the run metadata: `git_sha`, `git_dirty`, `config_hash`,
+  `model`, `model_id`, `limit`. `evals/results/` is not committed.
+- A new case gets a reference app in `evals/reference/`, and the reference
+  must pass. Changing a case changes its fingerprint, so runs before and after
+  do not pair on it.
 
 ## Planning and Commits
 

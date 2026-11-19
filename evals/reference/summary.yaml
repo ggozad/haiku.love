@@ -1,0 +1,35 @@
+data:
+  text: ''
+  summary: ''
+components:
+- id: root
+  component: Column
+  children:
+  - text
+  - summarise
+  - summary
+- id: text
+  component: TextField
+  label: Text
+  value:
+    '@path': /text
+- id: summarise
+  component: Button
+  child: summarise_label
+  action:
+    event:
+      name: summarise
+      context:
+        text:
+          '@path': /text
+- id: summarise_label
+  component: Text
+  text: Summarise
+- id: summary
+  component: Text
+  text:
+    '@path': /summary
+handlers:
+  summarise: |
+    def handle(state, event):
+        return {**state, "summary": complete("Summarise this text:\n" + event["text"])}
