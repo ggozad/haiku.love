@@ -179,6 +179,9 @@ uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baselin
   `model/output`. It refuses a `.partial` file, a file without `output` in its
   metadata, a file holding a case twice, and a shared case whose fingerprint
   differs. It compares the shared cases and names the ones in one file only.
+- A case's description gives any initial list or object its expected state
+  depends on as exact JSON ("/items starts as [{\"name\": \"bread\"}, ...]"),
+  never in prose, and a test checks it against the reference app's data.
 - A new case gets a reference app in `evals/reference/`, and the reference
   must pass. Changing a case changes its fingerprint, so runs before and after
   do not pair on it. Fields left at their default do not count, so a new

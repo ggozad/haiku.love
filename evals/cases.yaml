@@ -76,8 +76,9 @@
   tier: lists
   description: >-
     A shopping list. The items are at /items, a list of objects with a
-    `name`, starting with bread, milk and eggs. Each item shows its name and
-    a button that sends `remove`, which deletes that item from the list.
+    `name`, starting as [{"name": "bread"},
+    {"name": "milk"}, {"name": "eggs"}]. Each item shows its name and a button
+    that sends `remove`, which deletes that item from the list.
   script:
     - {press: remove, item: 1}
   expect:
@@ -88,9 +89,10 @@
   tier: lists
   description: >-
     A poll. The options are at /options, a list of objects with `label` and
-    `votes`: Tea, Coffee and Water, each with 0 votes. Each option shows its
-    label, its votes and a button that sends `vote`, which adds one to that
-    option's votes.
+    `votes`, starting as [{"label": "Tea", "votes": 0},
+    {"label": "Coffee", "votes": 0}, {"label": "Water", "votes": 0}]. Each
+    option shows its label, its votes and a button that sends `vote`, which
+    adds one to that option's votes.
   script:
     - {press: vote, item: 1}
     - {press: vote, item: 1}
@@ -261,8 +263,10 @@
 - id: cart
   tier: complex
   description: >-
-    A shop. /products is a list of objects with `name` and `price`: Tea at 3,
-    Coffee at 4 and Cake at 5. Each product shows in its own Card, with its
+    A shop. /products is a list of objects with `name` and `price`, starting
+    as [{"name": "Tea", "price": 3},
+    {"name": "Coffee", "price": 4}, {"name": "Cake", "price": 5}]. Each
+    product shows in its own Card, with its
     name, its price and a button that sends `add`, which adds one of that
     product to /cart. /cart is a list of objects with `name`, `price` and
     `quantity`, starting empty; adding a product already in the cart raises
@@ -305,8 +309,8 @@
   tier: complex
   description: >-
     A task board: three Cards side by side in a Row, titled To do, Doing and
-    Done. /todo, /doing and /done are lists of objects with a `title`; /todo
-    starts with Write and Review, the others empty. Each task in To do shows
+    Done. /todo, /doing and /done are lists of objects with a `title`. /todo
+    starts as [{"title": "Write"}, {"title": "Review"}], the others empty. Each task in To do shows
     its title and a button that sends `start`, which moves the task to the end
     of /doing. Each task in Doing shows its title and a button that sends
     `finish`, which moves it to the end of /done. Each task in Done shows its
@@ -325,7 +329,8 @@
   tier: complex
   description: >-
     Notes that can all be cleared at once. /notes is a list of objects with a
-    `text`: buy milk, call Ana and pay rent. Each note shows its text. A
+    `text`, starting as [{"text": "buy milk"},
+    {"text": "call Ana"}, {"text": "pay rent"}]. Each note shows its text. A
     "Clear all" button opens a Modal asking whether to clear every note; the
     Modal's content holds a button that sends `clear`, which empties /notes.
     The "Clear all" button's own action may change nothing.
@@ -392,7 +397,10 @@
   tier: complex
   description: >-
     Scales a recipe. /ingredients is a list of objects with `name`, `amount`
-    and `unit`, for 2 servings: flour 200 g, milk 300 ml and eggs 2 pieces. A
+    and `unit`, for 2 servings, starting as
+    [{"name": "flour", "amount": 200, "unit": "g"},
+    {"name": "milk", "amount": 300, "unit": "ml"},
+    {"name": "eggs", "amount": 2, "unit": "pieces"}]. A
     slider bound to /servings goes from 1 to 12, starting at 2. A button sends
     `scale`, which stores at /scaled the ingredients with each amount, as a
     number, for the chosen servings (the amount times servings divided by 2).

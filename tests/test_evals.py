@@ -376,3 +376,23 @@ async def test_outcome_records_the_prompts_sent_to_the_model(pool: AsyncMonty):
 
     assert len(result.prompts) == 1
     assert "A long text about many things." in result.prompts[0]
+
+
+@pytest.mark.parametrize(
+    "case_id, path",
+    [
+        ("shopping", "items"),
+        ("poll", "options"),
+        ("cart", "products"),
+        ("board", "todo"),
+        ("confirm", "notes"),
+        ("recipe", "ingredients"),
+        ("survey", "counts"),
+    ],
+)
+def test_a_description_quotes_the_initial_data_its_case_depends_on(
+    case_id: str, path: str
+):
+    [case] = [c for c in load_cases() if c.id == case_id]
+
+    assert json.dumps(reference(case)["data"][path]) in case.description
