@@ -44,7 +44,7 @@ evals/
 └── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
 haiku.love.yaml          # the models: qwen, gemma on ollama-box's Ollama, glimmer on gpu-box :11450, each with -native / -express variants
 frontend/                # Next.js; apps run in the browser
-├── app/                 # routes, no logic
+├── app/                 # routes
 └── lib/
     └── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, the new state or a HandlerFailed
 tests/apps/              # hand-written apps with a script and the expected state; the browser runtime runs them too

@@ -72,11 +72,12 @@ function toJson(value: unknown): unknown {
 		return items.includes(NOT_JSON) ? NOT_JSON : items;
 	}
 	if (!(value instanceof Map)) return NOT_JSON;
-	const object: State = {};
+	const entries: [string, unknown][] = [];
 	for (const [key, item] of value) {
 		const json = toJson(item);
 		if (typeof key !== "string" || json === NOT_JSON) return NOT_JSON;
-		object[key] = json;
+		entries.push([key, json]);
 	}
-	return object;
+	// fromEntries keeps `__proto__` as a key. Assigning it sets the prototype.
+	return Object.fromEntries(entries);
 }

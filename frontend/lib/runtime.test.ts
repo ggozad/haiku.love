@@ -47,6 +47,16 @@ describe("act", () => {
 		});
 	});
 
+	test("keeps a key named __proto__", async () => {
+		const source =
+			"def handle(state, event):\n    return {'__proto__': {'x': 1}, 'ok': True}\n";
+
+		const result = await run(source);
+
+		expect(Object.keys(result)).toEqual(["__proto__", "ok"]);
+		expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+	});
+
 	test("lets an error outside the sandbox through", async () => {
 		const broken = {
 			checkout: () => Promise.reject(new Error("no worker")),
