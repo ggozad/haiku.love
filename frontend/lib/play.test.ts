@@ -1,0 +1,466 @@
+import { readFileSync } from "node:fs";
+import { Monty } from "@pydantic/monty/wasm";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { parse } from "yaml";
+import type { App, Component } from "./app";
+import { play, type Step } from "./play";
+
+const ROOT = new URL("../../", import.meta.url);
+
+function yaml(path: string) {
+	return parse(readFileSync(new URL(path, ROOT), "utf8"));
+}
+
+interface SharedApp {
+	app: App;
+	script: Step[];
+	state: Record<string, unknown>;
+	grants?: string[];
+}
+
+const SHARED = ["counter", "todo", "notes", "weather", "summary", "signup"];
+const shared = (name: string): SharedApp => yaml(`tests/apps/${name}.yaml`);
+const COUNTER = shared("counter").app;
+const TODO = shared("todo").app;
+const SIGNUP = shared("signup").app;
+
+interface Case {
+	id: string;
+	grants?: string[];
+	script: Step[];
+	expect: { state: Record<string, unknown> };
+}
+
+const CASES: Case[] = yaml("evals/cases.yaml");
+
+const HANDLE = "def handle(state, event):\n    return state\n";
+
+function button(action: unknown): Component[] {
+	return [
+		{ id: "go", component: "Button", child: "go_label", action },
+		{ id: "go_label", component: "Text", text: "Go" },
+	];
+}
+
+/** The value at a JSON pointer, as `lookup` in evals/build.py. */
+function lookup(state: unknown, pointer: string): unknown {
+	let value = state;
+	for (const raw of pointer.slice(1).split("/")) {
+		const token = raw.replaceAll("~1", "/").replaceAll("~0", "~");
+		value = (value as Record<string, unknown>)[token];
+	}
+	return value;
+}
+
+let pool: Monty;
+
+beforeAll(async () => {
+	pool = await Monty.create({ maxProcesses: 2 });
+});
+
+afterAll(async () => {
+	await pool.close();
+});
+
+describe("play parity", () => {
+	test.each(SHARED)("plays %s as the Python runtime does", async (name) => {
+		const { app, script, state, grants = [] } = shared(name);
+		if (grants.length > 0) {
+			// Host functions are not in the browser runtime.
+			expect(["notes", "weather", "summary"]).toContain(name);
+			return;
+		}
+
+		const played = await play(pool, app, script);
+
+		expect(played.failure).toBeUndefined();
+		expect(played.state).toEqual(state);
+	});
+
+	test.each(
+		CASES.filter((c) => !c.grants?.length).map((c) => [c.id, c] as const),
+	)("plays the reference app of %s", async (id, c) => {
+		const app = yaml(`evals/reference/${id}.yaml`);
+
+		const played = await play(pool, app, c.script);
+
+		expect(played.failure).toBeUndefined();
+		for (const [pointer, value] of Object.entries(c.expect.state)) {
+			expect(lookup(played.state, pointer), pointer).toEqual(value);
+		}
+	});
+});
+
+describe("play", () => {
+	test("does not reach a press without a button", async () => {
+		const played = await play(pool, COUNTER, [{ press: "reset" }]);
+
+		expect(played.failure).toEqual({
+			kind: "unreachable",
+			step: 0,
+			message: "no component sends 'reset'",
+		});
+		expect(played.state).toEqual({ count: 0 });
+	});
+
+	test("does not reach a press past the last sender", async () => {
+		const app: App = {
+			data: { draft: "", items: [] },
+			components: [
+				{
+					id: "root",
+					component: "Column",
+					children: ["draft", "add", "items", "remove"],
+				},
+				...TODO.components.filter((c) => c.id !== "root"),
+				{ id: "remove_label", component: "Text", text: "Remove" },
+				{
+					id: "remove",
+					component: "Button",
+					child: "remove_label",
+					action: { event: { name: "remove" } },
+				},
+			],
+			handlers: { ...TODO.handlers, remove: HANDLE },
+		};
+
+		const played = await play(pool, app, [{ press: "remove", item: 1 }]);
+
+		expect(played.failure).toEqual({
+			kind: "unreachable",
+			step: 0,
+			message: "'remove' is sent by 1 component, not 2",
+		});
+	});
+
+	test("says how many senders there are", async () => {
+		const app: App = {
+			data: { n: 0 },
+			components: [
+				{ id: "root", component: "Column", children: ["a", "b"] },
+				{ id: "label", component: "Text", text: "Go" },
+				{
+					id: "a",
+					component: "Button",
+					child: "label",
+					action: { event: { name: "go" } },
+				},
+				{
+					id: "b",
+					component: "Button",
+					child: "label",
+					action: { event: { name: "go" } },
+				},
+			],
+			handlers: { go: HANDLE },
+		};
+
+		const played = await play(pool, app, [{ press: "go", item: 2 }]);
+
+		expect(played.failure).toEqual({
+			kind: "unreachable",
+			step: 0,
+			message: "'go' is sent by 2 components, not 3",
+		});
+	});
+
+	test("sends the context of the pressed list item", async () => {
+		const app: App = {
+			data: { draft: "", items: [{ text: "milk" }, { text: "eggs" }] },
+			components: [
+				...TODO.components.filter(
+					(c) => c.id !== "item" && c.id !== "item_done",
+				),
+				{ id: "item", component: "Row", children: ["item_text", "pick"] },
+				{ id: "pick_label", component: "Text", text: "Pick" },
+				{
+					id: "pick",
+					component: "Button",
+					child: "pick_label",
+					action: {
+						event: { name: "pick", context: { text: { "@path": "text" } } },
+					},
+				},
+			],
+			handlers: {
+				add: TODO.handlers.add,
+				pick: "def handle(state, event):\n    return {**state, 'draft': event['text']}\n",
+			},
+		};
+
+		const played = await play(pool, app, [{ press: "pick", item: 1 }]);
+
+		expect(played.failure).toBeUndefined();
+		expect(played.state.draft).toBe("eggs");
+	});
+
+	test("does not reach a fill without an input", async () => {
+		const played = await play(pool, COUNTER, [{ fill: "/count", value: 5 }]);
+
+		expect(played.failure).toEqual({
+			kind: "unreachable",
+			step: 0,
+			message: "no input is bound to '/count'",
+		});
+		expect(played.state).toEqual({ count: 0 });
+	});
+
+	test("does not reach a fill on an input with a fixed value", async () => {
+		const app: App = {
+			data: { name: "" },
+			components: [
+				{ id: "root", component: "TextField", label: "Name", value: "fixed" },
+			],
+			handlers: {},
+		};
+
+		const played = await play(pool, app, [{ fill: "/name", value: "Ada" }]);
+
+		expect(played.failure).toEqual({
+			kind: "unreachable",
+			step: 0,
+			message: "no input is bound to '/name'",
+		});
+	});
+
+	test("stops at the first failing handler", async () => {
+		const app: App = {
+			...COUNTER,
+			handlers: {
+				...COUNTER.handlers,
+				decrement: "def handle(state, event):\n    return 1 / 0\n",
+			},
+		};
+
+		const played = await play(pool, app, [
+			{ press: "decrement" },
+			{ press: "increment" },
+		]);
+
+		expect(played.failure).toMatchObject({
+			kind: "raised",
+			handler: "decrement",
+		});
+		expect(played.state).toEqual({ count: 0 });
+	});
+
+	test("reaches a press inside tabs", async () => {
+		const app: App = {
+			data: { count: 0 },
+			components: [
+				{
+					id: "root",
+					component: "Tabs",
+					tabs: [{ title: "Main", child: "go" }],
+				},
+				...button({ event: { name: "go" } }),
+			],
+			handlers: { go: "def handle(state, event):\n    return {'count': 1}\n" },
+		};
+
+		const played = await play(pool, app, [{ press: "go" }]);
+
+		expect(played.failure).toBeUndefined();
+		expect(played.state).toEqual({ count: 1 });
+	});
+
+	test("runs no handler for a press the renderer rejects", async () => {
+		const app: App = {
+			data: { n: 1 },
+			components: [
+				{ id: "root", component: "Column", children: ["go"] },
+				...button({ event: { name: "go", userMessage: { "@path": "/n" } } }),
+			],
+			handlers: { go: "def handle(state, event):\n    return {'n': 2}\n" },
+		};
+
+		const played = await play(pool, app, [{ press: "go" }]);
+
+		expect(played.failure).toMatchObject({ kind: "unreachable" });
+		expect((played.failure as { message: string }).message).toContain(
+			"rejected",
+		);
+		expect(played.state).toEqual({ n: 1 });
+	});
+
+	test("rejects a new state the renderer refuses", async () => {
+		const app: App = {
+			data: { a: { b: "" } },
+			components: [
+				{ id: "root", component: "Column", children: ["field", "go"] },
+				{
+					id: "field",
+					component: "TextField",
+					label: "B",
+					value: { "@path": "/a/b" },
+				},
+				...button({ event: { name: "go" } }),
+			],
+			handlers: { go: "def handle(state, event):\n    return {'a': 1}\n" },
+		};
+
+		const played = await play(pool, app, [
+			{ press: "go" },
+			{ fill: "/a/b", value: "x" },
+		]);
+
+		expect(played.failure).toMatchObject({ kind: "rejected" });
+		const step = (played.failure as { step: number }).step;
+		expect([0, 1]).toContain(step);
+		expect(played.states).toHaveLength(step);
+	});
+
+	test("lets an error outside the sandbox through", async () => {
+		const broken = {
+			checkout: () => Promise.reject(new Error("no worker")),
+		} as unknown as Monty;
+
+		await expect(
+			play(broken, COUNTER, [{ press: "increment" }]),
+		).rejects.toThrow("no worker");
+	});
+
+	test("records the state after each step", async () => {
+		const played = await play(pool, COUNTER, [
+			{ press: "increment" },
+			{ press: "increment" },
+		]);
+
+		expect(played.states).toEqual([{ count: 1 }, { count: 2 }]);
+	});
+
+	test("keeps each recorded state apart", async () => {
+		const app: App = {
+			data: { name: "" },
+			components: [
+				{
+					id: "root",
+					component: "TextField",
+					label: "Name",
+					value: { "@path": "/name" },
+				},
+			],
+			handlers: {},
+		};
+
+		const played = await play(pool, app, [
+			{ fill: "/name", value: "Ada" },
+			{ fill: "/name", value: "Grace" },
+		]);
+
+		expect(played.states).toEqual([{ name: "Ada" }, { name: "Grace" }]);
+	});
+
+	test("refuses a press on a button its checks disable", async () => {
+		const played = await play(pool, SIGNUP, [{ press: "register" }]);
+
+		expect(played.failure).toMatchObject({ kind: "unreachable", step: 0 });
+		const { message } = played.failure as { message: string };
+		expect(message).toMatch(/^'register' is disabled:/);
+		expect(message).toContain("A name is required");
+		expect(played.state.registered).toBeNull();
+	});
+
+	test("fails when a button expected to be disabled is enabled", async () => {
+		const played = await play(pool, COUNTER, [
+			{ press: "increment", disabled: true },
+		]);
+
+		expect(played.failure).toEqual({
+			kind: "unreachable",
+			step: 0,
+			message: "'increment' is enabled",
+		});
+		expect(played.state).toEqual({ count: 0 });
+	});
+
+	test.each([
+		["content", true],
+		["trigger", false],
+		["outside", false],
+	])(
+		"needs a Modal's content for a press within it, the button in its %s",
+		async (where, reached) => {
+			const played = await play(pool, modalApp(where), [
+				{ press: "clear", within: "Modal" },
+			]);
+
+			if (reached) {
+				expect(played.failure).toBeUndefined();
+				expect(played.state).toEqual({ items: [] });
+			} else {
+				expect(played.failure).toEqual({
+					kind: "unreachable",
+					step: 0,
+					message: "no component within a Modal sends 'clear'",
+				});
+			}
+		},
+	);
+
+	test("reaches a press within a card", async () => {
+		const app: App = {
+			data: { n: 0 },
+			components: [
+				{ id: "root", component: "Card", child: "go" },
+				...button({ event: { name: "go" } }),
+			],
+			handlers: { go: "def handle(state, event):\n    return {'n': 1}\n" },
+		};
+
+		const played = await play(pool, app, [{ press: "go", within: "Card" }]);
+
+		expect(played.failure).toBeUndefined();
+		expect(played.state).toEqual({ n: 1 });
+	});
+});
+
+function modalApp(where: string): App {
+	const text = (id: string, t: string) => ({ id, component: "Text", text: t });
+	const clear = {
+		id: "clear",
+		component: "Button",
+		child: "clear_label",
+		action: { event: { name: "clear" } },
+	};
+	const open = {
+		id: "open",
+		component: "Button",
+		child: "open_label",
+		action: { event: { name: "noop" } },
+	};
+	const body = { id: "body", component: "Column", children: ["sure"] };
+	const modal = {
+		id: "modal",
+		component: "Modal",
+		trigger: "open",
+		content: "body",
+	};
+	const root = { id: "root", component: "Column", children: ["modal"] };
+	let components: Component[] = [
+		root,
+		modal,
+		text("open_label", "Clear all"),
+		body,
+		text("sure", "Sure?"),
+		text("clear_label", "Yes"),
+	];
+	if (where === "content") {
+		body.children.push("clear");
+		components.push(clear, open);
+	} else if (where === "trigger") {
+		modal.trigger = "clear";
+		components = [...components.filter((c) => c.id !== "open_label"), clear];
+	} else {
+		root.children.push("clear");
+		components.push(clear, open);
+	}
+	return {
+		data: { items: [1] },
+		components,
+		handlers: {
+			clear: "def handle(state, event):\n    return {'items': []}\n",
+			noop: HANDLE,
+		},
+	};
+}

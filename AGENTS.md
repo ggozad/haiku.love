@@ -46,8 +46,10 @@ haiku.love.yaml          # the models: qwen, gemma on ollama-box's Ollama, glimm
 frontend/                # Next.js; apps run in the browser
 ├── app/                 # routes
 └── lib/
-    └── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, the new state or a HandlerFailed
-tests/apps/              # hand-written apps with a script and the expected state; the browser runtime runs them too
+    ├── app.ts           # App, LIMITS, operations(), processor(); validationErrors(): the app's shape, A2UI errors, actions with no handler, handlers that do not load
+    ├── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, the new state or a HandlerFailed
+    └── play.ts          # play(): Fill/Press steps through web_core, as interaction.py; parity tests play tests/apps and the grantless eval cases on their reference apps
+tests/apps/              # hand-written apps with a script and the expected state; frontend/lib/play.test.ts plays the ones without grants
 ```
 
 ## The app contract

@@ -1,0 +1,229 @@
+import {
+	A2uiError,
+	type ActionPayload,
+	type ComponentNode,
+	isComponentNode,
+	isWritable,
+	NodeResolver,
+	peekValue,
+	type ResolvedBinding,
+	type SurfaceModel,
+} from "@a2ui/web_core";
+import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
+import type { Monty } from "@pydantic/monty/wasm";
+import {
+	type App,
+	actionName,
+	message,
+	operations,
+	processor,
+	type State,
+	SURFACE_ID,
+} from "./app";
+import { act, type HandlerFailed } from "./runtime";
+
+const INPUTS = new Set([
+	"TextField",
+	"CheckBox",
+	"ChoicePicker",
+	"Slider",
+	"DateTimeInput",
+]);
+
+/** Type `value` into the input bound to the data path `fill`. */
+export interface Fill {
+	fill: string;
+	value: unknown;
+}
+
+/**
+ * Press the `item`-th component, in tree order, that sends the action `press`.
+ *
+ * `within` narrows the senders to those inside a component of that type
+ * (for a Modal, inside its content). With `disabled`, the step asserts the
+ * sender is rendered and disabled by its checks, and presses nothing.
+ */
+export interface Press {
+	press: string;
+	item?: number;
+	within?: string;
+	disabled?: boolean;
+}
+
+export type Step = Fill | Press;
+
+export interface NotReachable {
+	kind: "unreachable";
+	step: number;
+	message: string;
+}
+
+/** The renderer refused a filled value or a handler's new state. */
+export interface Rejected {
+	kind: "rejected";
+	step: number;
+	message: string;
+}
+
+export type Failure = NotReachable | Rejected | HandlerFailed;
+
+/** The final state, the state after each step that ran, and the failure that stopped it. */
+export interface Played {
+	state: State;
+	states: State[];
+	failure?: Failure;
+}
+
+interface Placed {
+	node: ComponentNode;
+	ancestors: ComponentNode[];
+}
+
+/**
+ * Play the script through the app's surface, the way a renderer would.
+ *
+ * The app must pass `validationErrors()`. Stops at the first step that fails.
+ */
+export async function play(
+	pool: Monty,
+	app: App,
+	script: Step[],
+): Promise<Played> {
+	const sent: ActionPayload[] = [];
+	const rendering = processor((action) => {
+		sent.push(action);
+	});
+	rendering.processMessages(operations(app));
+	// The app passed validationErrors(), so its surface and root exist.
+	const surface = rendering.model.getSurface(SURFACE_ID) as SurfaceModel;
+	const resolver = new NodeResolver(surface, basicCatalog);
+	const root = peekValue(resolver.rootNode) as ComponentNode;
+	const names = new Map(
+		app.components.map((component) => [component.id, actionName(component)]),
+	);
+
+	const state = (): State => structuredClone(surface.dataModel.get("/"));
+
+	async function take(index: number, step: Step): Promise<Failure | undefined> {
+		const placed = [...walk(root, [])];
+		if ("fill" in step) {
+			const input = placed.find(
+				({ node }) => INPUTS.has(node.type) && boundTo(node, step.fill),
+			);
+			if (input === undefined) {
+				return unreachable(index, `no input is bound to '${step.fill}'`);
+			}
+			(prop(input.node, "value") as { set: (value: unknown) => void }).set(
+				step.value,
+			);
+			return undefined;
+		}
+		const senders = placed.filter(
+			({ node, ancestors }) =>
+				names.get(node.componentId) === step.press &&
+				typeof prop(node, "action") === "function" &&
+				(step.within === undefined || inside(node, ancestors, step.within)),
+		);
+		const where = step.within ? ` within a ${step.within}` : "";
+		const item = step.item ?? 0;
+		if (item >= senders.length) {
+			const count = senders.length;
+			return unreachable(
+				index,
+				count === 0
+					? `no component${where} sends '${step.press}'`
+					: `'${step.press}' is sent by ${count} component${count > 1 ? "s" : ""}${where}, not ${item + 1}`,
+			);
+		}
+		const sender = senders[item].node;
+		const valid = prop(sender, "isValid") !== false;
+		if (step.disabled) {
+			return valid
+				? unreachable(index, `'${step.press}' is enabled`)
+				: undefined;
+		}
+		if (!valid) {
+			const errors = prop(sender, "validationErrors") as string[];
+			return unreachable(
+				index,
+				`'${step.press}' is disabled: ${errors.join("; ")}`,
+			);
+		}
+		sent.length = 0;
+		await (prop(sender, "action") as () => Promise<void>)();
+		if (sent.length === 0) {
+			return unreachable(index, `the renderer rejected '${step.press}'`);
+		}
+		const result = await act(
+			pool,
+			app,
+			state(),
+			step.press,
+			sent[0].context as State,
+		);
+		if ("kind" in result) return result as HandlerFailed;
+		rendering.processMessages([
+			message("updateDataModel", { path: "/", value: result }),
+		]);
+		return undefined;
+	}
+
+	const states: State[] = [];
+	for (const [index, step] of script.entries()) {
+		let failure: Failure | undefined;
+		try {
+			failure = await take(index, step);
+		} catch (error) {
+			if (!(error instanceof A2uiError)) throw error;
+			failure = { kind: "rejected", step: index, message: error.message };
+		}
+		if (failure !== undefined) return { state: state(), states, failure };
+		states.push(state());
+	}
+	return { state: state(), states };
+}
+
+function unreachable(step: number, message: string): NotReachable {
+	return { kind: "unreachable", step, message };
+}
+
+function prop(node: ComponentNode, name: string): unknown {
+	return peekValue(node.props)[name];
+}
+
+function* walk(
+	node: ComponentNode,
+	ancestors: ComponentNode[],
+): Generator<Placed> {
+	yield { node, ancestors };
+	for (const value of Object.values(peekValue(node.props))) {
+		for (let child of Array.isArray(value) ? value : [value]) {
+			// A Tabs entry holds its child node in an object.
+			if (!isComponentNode(child) && typeof child === "object" && child) {
+				child = (child as { child?: unknown }).child;
+			}
+			if (isComponentNode(child)) yield* walk(child, [...ancestors, node]);
+		}
+	}
+}
+
+/** Whether an ancestor is a `kind`. Inside a Modal means inside its content. */
+function inside(
+	node: ComponentNode,
+	ancestors: ComponentNode[],
+	kind: string,
+): boolean {
+	const chain = [...ancestors, node];
+	return ancestors.some(
+		(parent, i) =>
+			parent.type === kind &&
+			(kind !== "Modal" || prop(parent, "content") === chain[i + 1]),
+	);
+}
+
+function boundTo(node: ComponentNode, path: string): boolean {
+	const binding = prop(node, "value") as ResolvedBinding<unknown> | undefined;
+	if (!(binding instanceof Object) || !isWritable(binding)) return false;
+	if (binding.path.startsWith("/")) return binding.path === path;
+	return `${node.dataPath.replace(/\/$/, "")}/${binding.path}` === path;
+}

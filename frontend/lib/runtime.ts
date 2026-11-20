@@ -1,21 +1,11 @@
 import { type Monty, MontyError } from "@pydantic/monty/wasm";
-
-export type State = Record<string, unknown>;
-
-export interface App {
-	data: State;
-	components: Record<string, unknown>[];
-	handlers: Record<string, string>;
-}
+import { type App, describe, LIMITS, type State } from "./app";
 
 export interface HandlerFailed {
 	handler: string;
 	kind: "missing" | "raised" | "state";
 	message: string;
 }
-
-/** The limits of `LIMITS` in haiku/love/app.py. */
-export const LIMITS = { maxFeedDurationSecs: 2, maxMemory: 64 * 1024 * 1024 };
 
 /** Run the handler for `name` and return the new state, or why it failed. */
 export async function act(
@@ -53,10 +43,6 @@ export async function act(
 			message: `the new state ${(error as NotJson).message}`,
 		};
 	}
-}
-
-export function describe(error: MontyError): string {
-	return error.display("type-msg");
 }
 
 class NotJson extends Error {}
