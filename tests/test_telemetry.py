@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 from pathlib import Path
 
 import logfire
@@ -8,7 +9,7 @@ from haiku.love.telemetry import configure_logfire
 
 
 @pytest.fixture
-def offline_logfire(monkeypatch: pytest.MonkeyPatch):
+def offline_logfire(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     # The token check calls the Logfire API.
     monkeypatch.setattr(
         LogfireConfig, "_initialize_credentials_from_token", lambda self, token: None
