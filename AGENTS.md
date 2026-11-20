@@ -172,9 +172,10 @@ Each entry is the trap and what to do.
 - **`ollama-box` (tailnet) serves Ollama** at `http://ollama-box:11434/v1`. Its
   `gemma4:e4b` is GGUF Q4_K_M; the laptop's `gemma4:e4b-mlx` is a different
   quantization, so runs on the two do not pair.
-- **Monty's wasm build returns a dict as a `Map`**, a set as a `Set` and a
-  tuple as an `Array` with an own `__tuple__` property. `act()` turns the
-  new state into JSON and refuses the rest, as the Python runtime does.
+- **Monty's wasm build returns a dict as a `Map`**, a set as a `Set`, a
+  tuple as an `Array` with an own `__tuple__` property, and an integer
+  beyond ±2**53 as a `bigint`. `act()` turns the new state into JSON and
+  refuses the rest. Unlike Python, it refuses the big integers too.
 - **Create the Monty pool in the browser only.** A client component still
   renders on the server, and `Monty.create()` there fails in Node.
 - **Next writes its own `AGENTS.md`** into `frontend/` unless

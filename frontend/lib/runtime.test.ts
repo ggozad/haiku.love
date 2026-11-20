@@ -57,6 +57,19 @@ describe("act", () => {
 		expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
 	});
 
+	test("fails when the new state holds an integer beyond 2**53", async () => {
+		const result = failed(
+			await run("def handle(state, event):\n    return {'n': -(2**60)}\n"),
+		);
+
+		expect(result).toEqual({
+			handler: "go",
+			kind: "state",
+			message:
+				"the new state holds an integer beyond ±2**53: -1152921504606846976",
+		});
+	});
+
 	test("lets an error outside the sandbox through", async () => {
 		const broken = {
 			checkout: () => Promise.reject(new Error("no worker")),
