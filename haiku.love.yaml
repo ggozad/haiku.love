@@ -14,3 +14,16 @@ models:
     model: gemma4:e4b
     base_url: http://ollama-box:11434/v1
     output: native
+  glimmer:
+    model: Inferact/Muse-Glimmer-30B-NVFP4-W4A4
+    base_url: http://gpu-box:11450/v1
+    extra_body:
+      chat_template_kwargs:
+        reasoning_strength: high
+  glimmer-native:
+    model: Inferact/Muse-Glimmer-30B-NVFP4-W4A4
+    base_url: http://gpu-box:11450/v1
+    extra_body:
+      chat_template_kwargs:
+        reasoning_strength: high
+    output: native

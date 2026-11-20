@@ -35,7 +35,7 @@ evals/
 ├── reference/           # a hand-written app per case; tests/test_evals.py proves each passes its case
 ├── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
 └── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
-haiku.love.yaml          # the models, all on ollama-box's Ollama: qwen (tool output), qwen-native, gemma (native output)
+haiku.love.yaml          # the models: qwen (tool output), qwen-native, gemma (native output) on ollama-box's Ollama; glimmer, glimmer-native on gpu-box :11450
 tests/apps/              # hand-written apps with a script and the expected state; the browser runtime runs them too
 ```
 
@@ -138,6 +138,8 @@ Each entry is the trap and what to do.
 - **`OpenAIProvider` sends `OPENAI_API_KEY` from the environment** to any
   `base_url` when no key is given. `chat_model` passes an explicit placeholder
   so a real key never reaches a model server, or a cassette.
+- **Muse-Glimmer on vLLM takes `chat_template_kwargs.reasoning_strength`.**
+  Set it to high: a low default silently cuts tool calls.
 - **Ollama takes `reasoning_effort` at the top level** of the request
   (`extra_body: {reasoning_effort: low}`), not vLLM's
   `chat_template_kwargs`.
@@ -160,7 +162,7 @@ uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baselin
 
 - Ask Yiorgis before a full run. Samples need no asking while the eval is
   still changing.
-- Runs go to ollama-box's Ollama. While the eval is still changing, a run is
+- Qwen and gemma run on ollama-box's Ollama, Glimmer on gpu-box :11450. While the eval is still changing, a run is
   a sample: `--cases` names the cases, in file order (unknown or repeated ids
   are refused before anything starts). Before any run on gpu-box, tell the
   `evaluations` Claude session the endpoint, concurrency and expected
