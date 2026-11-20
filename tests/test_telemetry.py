@@ -1,12 +1,24 @@
 from pathlib import Path
 
+import logfire
 import pytest
+from logfire._internal.config import LogfireConfig
 
 from haiku.love.telemetry import configure_logfire
 
 
+@pytest.fixture
+def offline_logfire(monkeypatch: pytest.MonkeyPatch):
+    # The token check calls the Logfire API.
+    monkeypatch.setattr(
+        LogfireConfig, "_initialize_credentials_from_token", lambda self, token: None
+    )
+    yield
+    logfire.configure(send_to_logfire=False, console=False)
+
+
 def test_configure_logfire_says_whether_a_token_is_set(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, offline_logfire: None
 ):
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("LOGFIRE_TOKEN", raising=False)
