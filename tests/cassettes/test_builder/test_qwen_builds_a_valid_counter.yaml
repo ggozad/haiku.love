@@ -26,23 +26,26 @@ interactions:
       `event` the button''s context. It returns the new data model, a JSON object
       holding every key the app needs, e.g. `return {**state, \"count\": state[\"count\"]
       + 1}`.\n- Handlers run in a sandbox: plain Python, where only json, math, re,
-      datetime, collections and itertools can be imported. Call the host functions
-      you are given like ordinary functions, never with `await`.\n\nAn example of
-      an app''s shape, not of your task: a todo list.\n{\"data\": {\"draft\": \"\",
-      \"items\": []}, \"components\": [{\"id\": \"root\", \"component\": \"Column\",
-      \"children\": [\"draft\", \"add\", \"items\"]}, {\"id\": \"draft\", \"component\":
-      \"TextField\", \"label\": \"New item\", \"value\": {\"@path\": \"/draft\"}},
-      {\"id\": \"add_label\", \"component\": \"Text\", \"text\": \"Add\"}, {\"id\":
-      \"add\", \"component\": \"Button\", \"child\": \"add_label\", \"action\": {\"event\":
-      {\"name\": \"add\", \"context\": {\"text\": {\"@path\": \"/draft\"}}}}}, {\"id\":
-      \"items\", \"component\": \"List\", \"children\": {\"path\": \"/items\", \"componentId\":
-      \"item\"}}, {\"id\": \"item\", \"component\": \"Row\", \"children\": [\"item_done\",
-      \"item_text\"]}, {\"id\": \"item_done\", \"component\": \"CheckBox\", \"label\":
-      \"Done\", \"value\": {\"@path\": \"done\"}}, {\"id\": \"item_text\", \"component\":
-      \"Text\", \"text\": {\"@path\": \"text\"}}], \"handlers\": {\"add\": \"def handle(state,
-      event):\\n    item = {\\\"text\\\": event[\\\"text\\\"], \\\"done\\\": False}\\n    return
-      {**state, \\\"draft\\\": \\\"\\\", \\\"items\\\": state[\\\"items\\\"] + [item]}\\n\"}}\n\nCatalog:\n{\"$schema\":
-      \"https://json-schema.org/draft/2020-12/schema\", \"$id\": \"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json\",
+      datetime, collections and itertools can be imported, and a module must be imported
+      before it is used. Call the host functions you are given like ordinary functions,
+      never with `await`.\n- Not supported: class inheritance, generators and `yield`.
+      A generator expression gives a list, so find an item with a `for` loop, not
+      `next(...)`.\n\nAn example of an app''s shape, not of your task: a todo list.\n{\"data\":
+      {\"draft\": \"\", \"items\": []}, \"components\": [{\"id\": \"root\", \"component\":
+      \"Column\", \"children\": [\"draft\", \"add\", \"items\"]}, {\"id\": \"draft\",
+      \"component\": \"TextField\", \"label\": \"New item\", \"value\": {\"@path\":
+      \"/draft\"}}, {\"id\": \"add_label\", \"component\": \"Text\", \"text\": \"Add\"},
+      {\"id\": \"add\", \"component\": \"Button\", \"child\": \"add_label\", \"action\":
+      {\"event\": {\"name\": \"add\", \"context\": {\"text\": {\"@path\": \"/draft\"}}}}},
+      {\"id\": \"items\", \"component\": \"List\", \"children\": {\"path\": \"/items\",
+      \"componentId\": \"item\"}}, {\"id\": \"item\", \"component\": \"Row\", \"children\":
+      [\"item_done\", \"item_text\"]}, {\"id\": \"item_done\", \"component\": \"CheckBox\",
+      \"label\": \"Done\", \"value\": {\"@path\": \"done\"}}, {\"id\": \"item_text\",
+      \"component\": \"Text\", \"text\": {\"@path\": \"text\"}}], \"handlers\": {\"add\":
+      \"def handle(state, event):\\n    item = {\\\"text\\\": event[\\\"text\\\"],
+      \\\"done\\\": False}\\n    return {**state, \\\"draft\\\": \\\"\\\", \\\"items\\\":
+      state[\\\"items\\\"] + [item]}\\n\"}}\n\nCatalog:\n{\"$schema\": \"https://json-schema.org/draft/2020-12/schema\",
+      \"$id\": \"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json\",
       \"protocolVersion\": \"1.0\", \"title\": \"A2UI Basic Catalog\", \"description\":
       \"Unified catalog of basic A2UI components and functions.\", \"catalogId\":
       \"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json\", \"instructions\":
@@ -404,7 +407,7 @@ interactions:
       connection:
       - keep-alive
       content-length:
-      - '33328'
+      - '33527'
       content-type:
       - application/json
       host:
@@ -433,43 +436,40 @@ interactions:
     uri: http://ollama-box:11434/v1/chat/completions
   response:
     body:
-      string: "{\"id\":\"chatcmpl-196\",\"object\":\"chat.completion\",\"created\":1795167823,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"The
-        user wants a simple counter app with add and subtract buttons. Let me design
+      string: "{\"id\":\"chatcmpl-301\",\"object\":\"chat.completion\",\"created\":1795184334,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"The
+        user wants a simple counter app with add and subtract buttons. Let me build
         this:\\n\\nData model:\\n- `count`: starts at 0\\n\\nComponents:\\n- root:
-        Column\\n  - display: Text showing the current count\\n  - add_button: Button
-        to increment\\n  - subtract_button: Button to decrement\\n\\nHandlers:\\n-
-        `add`: increment count by 1\\n- `subtract`: decrement count by 1\\n\\nLet
-        me build this out properly with the A2UI component structure.\\n\\nComponents
-        needed:\\n1. root - Column with children: [display_text, buttons_row]\\n2.
-        display_text - Text showing the count using formatString or @path binding\\n3.
-        buttons_row - Row with children: [add_label, add_button, sub_label, sub_button]\\n4.
-        add_label - Text \\\"Add\\\"\\n5. add_button - Button with action \\\"add\\\"\\n6.
-        sub_label - Text \\\"Subtract\\\"\\n7. sub_button - Button with action \\\"subtract\\\"\\n\\nWait,
-        the Text component needs a \\\"text\\\" property. I can bind it to `/count`
-        using `{\\\"@path\\\": \\\"/count\\\"}`. But Text expects a DynamicString.
-        Let me use formatString to display it nicely, or just bind directly.\\n\\nActually,
-        I'll just use `{\\\"@path\\\": \\\"/count\\\"}` as the text value - that should
-        work as a DynamicString binding.\\n\\nLet me structure the buttons properly.
-        Each Button needs a child (a Text component for the label).\\n\\nLet me finalize:\\n\\ndata:
-        {\\\"count\\\": 0}\\n\\ncomponents:\\n- root: Column, children: [\\\"display\\\",
-        \\\"buttons\\\"]\\n- display: Text, text: {\\\"@path\\\": \\\"/count\\\"},
-        variant: \\\"body\\\" (or maybe use formatString to show \\\"Count: X\\\")\\n-
-        buttons: Row, children: [\\\"add_btn\\\", \\\"sub_btn\\\"], justify: \\\"center\\\"\\n-
-        add_label: Text, text: \\\"Add (+)\\\"\\n- add_btn: Button, child: \\\"add_label\\\",
-        action: add\\n- sub_label: Text, text: \\\"Subtract (-)\\\"\\n- sub_btn: Button,
-        child: \\\"sub_label\\\", action: subtract\\n\\nhandlers:\\n- add: returns
-        count + 1\\n- subtract: returns count - 1\",\"tool_calls\":[{\"id\":\"call_qqs1xi0r\",\"index\":0,\"type\":\"function\",\"function\":{\"name\":\"final_result\",\"arguments\":\"{\\\"data\\\":{\\\"count\\\":0},\\\"components\\\":[{\\\"align\\\":\\\"center\\\",\\\"children\\\":[\\\"display\\\",\\\"buttons\\\"],\\\"component\\\":\\\"Column\\\",\\\"id\\\":\\\"root\\\",\\\"justify\\\":\\\"center\\\"},{\\\"component\\\":\\\"Text\\\",\\\"id\\\":\\\"display\\\",\\\"text\\\":{\\\"@call\\\":\\\"formatString\\\",\\\"args\\\":{\\\"value\\\":\\\"Count:
-        ${/count}\\\"}},\\\"variant\\\":\\\"body\\\"},{\\\"children\\\":[\\\"add_btn\\\",\\\"sub_btn\\\"],\\\"component\\\":\\\"Row\\\",\\\"id\\\":\\\"buttons\\\",\\\"justify\\\":\\\"center\\\"},{\\\"component\\\":\\\"Text\\\",\\\"id\\\":\\\"add_label\\\",\\\"text\\\":\\\"Add
-        (+)\\\"},{\\\"action\\\":{\\\"event\\\":{\\\"context\\\":{},\\\"name\\\":\\\"add\\\"}},\\\"child\\\":\\\"add_label\\\",\\\"component\\\":\\\"Button\\\",\\\"id\\\":\\\"add_btn\\\",\\\"variant\\\":\\\"primary\\\"},{\\\"component\\\":\\\"Text\\\",\\\"id\\\":\\\"sub_label\\\",\\\"text\\\":\\\"Subtract
-        (\u2212)\\\"},{\\\"action\\\":{\\\"event\\\":{\\\"context\\\":{},\\\"name\\\":\\\"subtract\\\"}},\\\"child\\\":\\\"sub_label\\\",\\\"component\\\":\\\"Button\\\",\\\"id\\\":\\\"sub_btn\\\"}],\\\"handlers\\\":{\\\"add\\\":\\\"def
+        Column containing a text display and a row with two buttons\\n- A Text component
+        showing the current count\\n- A Button to add 1\\n- A Button to subtract 1\\n\\nHandlers:\\n-
+        `increment`: increases count by 1\\n- `decrement`: decreases count by 1\\n\\nLet
+        me structure this properly:\\n\\nData: `{\\\"count\\\": 0}`\\n\\nComponents:\\n1.
+        `root` - Column with children: [\\\"display\\\", \\\"buttons\\\"]\\n2. `display`
+        - Text showing the count, bound to `/count`\\n3. `buttons` - Row with children:
+        [\\\"subtract_btn\\\", \\\"add_btn\\\"]\\n4. `subtract_btn` - Button with
+        child text \\\"\u2212\\\" that calls \\\"decrement\\\"\\n5. `add_btn` - Button
+        with child text \\\"+\\\" that calls \\\"increment\\\"\\n6. Text labels for
+        the buttons\\n\\nLet me refine:\\n- `display` - Text with text bound to `/count`\\n-
+        `minus_label` - Text \\\"\u22121\\\"\\n- `minus_btn` - Button, child: minus_label,
+        action: decrement\\n- `plus_label` - Text \\\"+1\\\"\\n- `plus_btn` - Button,
+        child: plus_label, action: increment\\n\\nI'll use formatNumber to display
+        the count nicely, or just bind directly. Since count is a number, I'll use
+        `{\\\"@path\\\": \\\"/count\\\"}` for the text - actually Text expects a DynamicString.
+        Let me use formatNumber to format it.\\n\\nActually, looking at the example,
+        Text's text can be a `{\\\"@path\\\": \\\"/count\\\"}` - it's a DynamicString
+        which should accept a number path. But to be safe and display it nicely, I'll
+        use formatString or formatNumber.\\n\\nLet me use `{\\\"@call\\\": \\\"formatNumber\\\",
+        \\\"args\\\": {\\\"value\\\": {\\\"@path\\\": \\\"/count\\\"}}}` for the display
+        text.\\n\\nOr I could just use `{\\\"@path\\\": \\\"/count\\\"}` since DynamicString
+        likely accepts numbers too. Let me keep it simple and use formatNumber to
+        be explicit.\",\"tool_calls\":[{\"id\":\"call_nlehdtvd\",\"index\":0,\"type\":\"function\",\"function\":{\"name\":\"final_result\",\"arguments\":\"{\\\"data\\\":{\\\"count\\\":0},\\\"components\\\":[{\\\"children\\\":[\\\"display\\\",\\\"buttons\\\"],\\\"component\\\":\\\"Column\\\",\\\"id\\\":\\\"root\\\"},{\\\"component\\\":\\\"Text\\\",\\\"id\\\":\\\"display\\\",\\\"text\\\":{\\\"@call\\\":\\\"formatNumber\\\",\\\"args\\\":{\\\"value\\\":{\\\"@path\\\":\\\"/count\\\"}}}},{\\\"children\\\":[\\\"minus_btn\\\",\\\"plus_btn\\\"],\\\"component\\\":\\\"Row\\\",\\\"id\\\":\\\"buttons\\\",\\\"justify\\\":\\\"center\\\"},{\\\"component\\\":\\\"Text\\\",\\\"id\\\":\\\"minus_label\\\",\\\"text\\\":\\\"\u22121\\\"},{\\\"action\\\":{\\\"event\\\":{\\\"name\\\":\\\"decrement\\\"}},\\\"child\\\":\\\"minus_label\\\",\\\"component\\\":\\\"Button\\\",\\\"id\\\":\\\"minus_btn\\\"},{\\\"component\\\":\\\"Text\\\",\\\"id\\\":\\\"plus_label\\\",\\\"text\\\":\\\"+1\\\"},{\\\"action\\\":{\\\"event\\\":{\\\"name\\\":\\\"increment\\\"}},\\\"child\\\":\\\"plus_label\\\",\\\"component\\\":\\\"Button\\\",\\\"id\\\":\\\"plus_btn\\\",\\\"variant\\\":\\\"primary\\\"}],\\\"handlers\\\":{\\\"decrement\\\":\\\"def
         handle(state, event):\\\\n    return {**state, \\\\\\\"count\\\\\\\": state[\\\\\\\"count\\\\\\\"]
-        + 1}\\\",\\\"subtract\\\":\\\"def handle(state, event):\\\\n    return {**state,
-        \\\\\\\"count\\\\\\\": state[\\\\\\\"count\\\\\\\"] - 1}\\\"}}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":8443,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens\":829,\"total_tokens\":9272}}\n"
+        - 1}\\\",\\\"increment\\\":\\\"def handle(state, event):\\\\n    return {**state,
+        \\\\\\\"count\\\\\\\": state[\\\\\\\"count\\\\\\\"] + 1}\\\"}}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":8490,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens\":788,\"total_tokens\":9278}}\n"
     headers:
       content-type:
       - application/json
       date:
-      - Fri, 20 Nov 2026 09:43:43 GMT
+      - Fri, 20 Nov 2026 14:18:54 GMT
       transfer-encoding:
       - chunked
     status:
