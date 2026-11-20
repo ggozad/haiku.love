@@ -104,6 +104,20 @@ def load_cases(path: Path = CASES) -> list[BuildCase]:
     return [BuildCase.model_validate(case) for case in yaml.safe_load(path.read_text())]
 
 
+def select_cases(cases: list[BuildCase], ids: str) -> list[BuildCase]:
+    """The cases named in a comma-separated list, in file order."""
+    names = [name.strip() for name in ids.split(",") if name.strip()]
+    if not names:
+        raise ValueError("no case named")
+    known = {case.id for case in cases}
+    for name in names:
+        if name not in known:
+            raise ValueError(f"unknown case '{name}'")
+        if names.count(name) > 1:
+            raise ValueError(f"case '{name}' named twice")
+    return [case for case in cases if case.id in names]
+
+
 async def outcome(
     agent: Agent[AsyncMonty, App], pool: AsyncMonty, case: BuildCase
 ) -> Outcome:
@@ -290,9 +304,20 @@ async def main(argv: list[str]) -> None:  # pragma: no cover - needs a real mode
     parser = argparse.ArgumentParser(prog="evals.build")
     parser.add_argument("--model", required=True)
     parser.add_argument("--limit", type=int)
+    parser.add_argument("--cases", help="comma-separated case ids, for a sample")
     parser.add_argument("--concurrency", type=int, default=1)
     parser.add_argument("--no-telemetry", action="store_true")
     args = parser.parse_args(argv)
+    if args.cases is not None and args.limit is not None:
+        sys.exit("Pass --cases or --limit, not both.")
+    try:
+        cases = (
+            select_cases(load_cases(), args.cases)
+            if args.cases is not None
+            else load_cases()[: args.limit]
+        )
+    except ValueError as error:
+        sys.exit(str(error))
 
     load_dotenv()
     # A binding to a path the data model does not hold yet is normal before a fill.
@@ -306,8 +331,11 @@ async def main(argv: list[str]) -> None:  # pragma: no cover - needs a real mode
         served = json.load(r)
     if config.model not in {m["id"] for m in served["data"]}:
         sys.exit(f"{config.base_url} does not serve {config.model}.")
-    cases = load_cases()[: args.limit]
-    metadata = {**identity(args.model, config), "limit": args.limit}
+    metadata = {
+        **identity(args.model, config),
+        "limit": args.limit,
+        "cases": [case.id for case in cases],
+    }
     print(
         f"{args.model} ({config.model}) at {metadata['git_sha'][:12]}"
         f"{' dirty' if metadata['git_dirty'] else ''}, {len(cases)} cases"

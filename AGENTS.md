@@ -35,7 +35,7 @@ evals/
 ├── reference/           # a hand-written app per case; tests/test_evals.py proves each passes its case
 ├── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
 └── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
-haiku.love.yaml          # the models: qwen (gpu-box, tool output), gemma (ollama-box's Ollama, native output)
+haiku.love.yaml          # the models, all on ollama-box's Ollama: qwen (tool output), qwen-native, gemma (native output)
 tests/apps/              # hand-written apps with a script and the expected state; the browser runtime runs them too
 ```
 
@@ -67,8 +67,8 @@ tests/apps/              # hand-written apps with a script and the expected stat
   the like). Apps run on `@pydantic/monty/wasm`. The backend checks programs
   with `pydantic-monty`.
 - **Models:** open-weight models behind an OpenAI-compatible API (vLLM,
-  Ollama), from `gemma4:e4b` up to 120B. Qwen3.8-27B on gpu-box is the main
-  target, `gemma4:e4b` on Ollama the small one. Nothing
+  Ollama), from `gemma4:e4b` up to 120B. Qwen3.8-27B is the main target,
+  `gemma4:e4b` the small one, both on ollama-box's Ollama. Nothing
   may assume a frontier model. An app that uses a model reaches it through a
   configurable OpenAI-compatible endpoint.
 - **Frontend:** Next.js, Tailwind, shadcn/ui, `@ag-ui/client`, biome, vitest.
@@ -137,7 +137,10 @@ Each entry is the trap and what to do.
   callback's lines with a test that calls it directly.
 - **`OpenAIProvider` sends `OPENAI_API_KEY` from the environment** to any
   `base_url` when no key is given. `chat_model` passes an explicit placeholder
-  so a real key never reaches gpu-box or Ollama, or a cassette.
+  so a real key never reaches a model server, or a cassette.
+- **Ollama takes `reasoning_effort` at the top level** of the request
+  (`extra_body: {reasoning_effort: low}`), not vLLM's
+  `chat_template_kwargs`.
 - **Ollama's gemma4 tool-call parser drops a call holding A2UI's `@path`.**
   Gemma writes the key as `'@path'` in its native call format, the parse
   fails (`gemma4 tool call parsing failed` in Ollama's server log) and the
@@ -151,13 +154,17 @@ Each entry is the trap and what to do.
 ## Evaluations
 
 ```bash
-uv run python -m evals.build --model qwen [--limit N] [--concurrency N] [--no-telemetry]
+uv run python -m evals.build --model qwen [--limit N | --cases id,id,...] [--concurrency N] [--no-telemetry]
 uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baseline>.jsonl
 ```
 
-- Ask Yiorgis before a run, and tell the `evaluations` Claude session the
-  endpoint, concurrency and expected length before a run on gpu-box. Qwen3.8 on
-  gpu-box serves two requests at once.
+- Ask Yiorgis before a full run. Samples need no asking while the eval is
+  still changing.
+- Runs go to ollama-box's Ollama. While the eval is still changing, a run is
+  a sample: `--cases` names the cases, in file order (unknown or repeated ids
+  are refused before anything starts). Before any run on gpu-box, tell the
+  `evaluations` Claude session the endpoint, concurrency and expected
+  length.
 - A run checks that the endpoint serves the configured model and refuses to
   start without a Logfire token (`LOGFIRE_TOKEN`, or `.logfire/` from
   `logfire projects use`). `--no-telemetry` leaves Logfire unconfigured. `.env` is loaded.
@@ -174,13 +181,14 @@ uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baselin
   case `fingerprint`, the scores, the app, the final state, request and token
   counts, the retries with `retry_errors` (what each retry sent back to the
   model, from a retried output tool call or a native-output retry), and the run metadata: `git_sha`, `git_dirty`, `config_hash`,
-  `model`, `model_id`, `output`, `limit`. `evals/results/` is not committed.
+  `model`, `model_id`, `output`, `limit`, `cases`. `evals/results/` is not
+  committed.
 - `evals.pair` pairs two finished runs on case id and labels each arm
   `model/output`. It refuses a `.partial` file, a file without `output` in its
   metadata, a file holding a case twice, and a shared case whose fingerprint
   differs. It compares the shared cases and names the ones in one file only.
 - A case's description gives any initial list or object its expected state
-  depends on as exact JSON ("/items starts as [{\"name\": \"bread\"}, ...]"),
+  depends on as exact JSON, e.g. `/items starts as [{"name": "bread"}, ...]`,
   never in prose, and a test checks it against the reference app's data.
 - A new case gets a reference app in `evals/reference/`, and the reference
   must pass. Changing a case changes its fingerprint, so runs before and after

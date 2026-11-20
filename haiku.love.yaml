@@ -1,18 +1,16 @@
 models:
   qwen:
-    model: Inferact/Qwen3.8-27B-NVFP4
-    base_url: http://gpu-box:11439/v1
+    model: qwen3.8:latest
+    base_url: http://ollama-box:11434/v1
     extra_body:
-      chat_template_kwargs:
-        reasoning_effort: low
+      reasoning_effort: low
+  qwen-native:
+    model: qwen3.8:latest
+    base_url: http://ollama-box:11434/v1
+    extra_body:
+      reasoning_effort: low
+    output: native
   gemma:
     model: gemma4:e4b
     base_url: http://ollama-box:11434/v1
-    output: native
-  qwen-native:
-    model: Inferact/Qwen3.8-27B-NVFP4
-    base_url: http://gpu-box:11439/v1
-    extra_body:
-      chat_template_kwargs:
-        reasoning_effort: low
     output: native

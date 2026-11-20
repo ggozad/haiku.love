@@ -28,6 +28,7 @@ from evals.build import (
     run,
     same,
     score,
+    select_cases,
 )
 from haiku.love.app import App
 from haiku.love.builder import builder
@@ -396,3 +397,23 @@ def test_a_description_quotes_the_initial_data_its_case_depends_on(
     [case] = [c for c in load_cases() if c.id == case_id]
 
     assert json.dumps(reference(case)["data"][path]) in case.description
+
+
+def test_select_cases_keeps_file_order_and_strips_whitespace():
+    picked = select_cases(load_cases(), " poll, counter ,signup")
+
+    assert [c.id for c in picked] == ["counter", "poll", "signup"]
+
+
+@pytest.mark.parametrize(
+    "ids, message",
+    [
+        ("", "no case named"),
+        (" , ", "no case named"),
+        ("counter,nope", "unknown case 'nope'"),
+        ("counter,poll,counter", "case 'counter' named twice"),
+    ],
+)
+def test_select_cases_refuses_a_bad_selection(ids: str, message: str):
+    with pytest.raises(ValueError, match=message):
+        select_cases(load_cases(), ids)
