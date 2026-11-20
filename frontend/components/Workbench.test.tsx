@@ -34,6 +34,12 @@ const SLOW: App = {
 	},
 };
 
+// Validation loads each handler, so a handler that sleeps when loaded validates slowly.
+const SLOW_TO_OPEN: App = {
+	...SLOW,
+	handlers: { go: `import time\ntime.sleep(0.4)\n${SLOW.handlers.go}` },
+};
+
 afterEach(cleanup);
 
 function state() {
@@ -122,5 +128,31 @@ describe("Workbench", () => {
 
 		expect(state()).toEqual({ count: 0 });
 		expect(screen.getByTestId("surface").hasAttribute("inert")).toBe(false);
+	});
+
+	test("keeps the app opened last when an earlier one validates slower", async () => {
+		render(<Workbench apps={APPS} />);
+		await ready();
+
+		paste(JSON.stringify(SLOW_TO_OPEN));
+		open("Eval reference apps", "counter");
+		await screen.findByRole("button", { name: "+" });
+		await new Promise((resolve) => setTimeout(resolve, 800));
+
+		expect(screen.queryByRole("button", { name: "Slow" })).toBeNull();
+		expect(screen.queryByText(/host functions/)).toBeNull();
+		expect(state()).toEqual({ count: 0 });
+	});
+
+	test("opens nothing when an invalid paste follows a slow one", async () => {
+		render(<Workbench apps={APPS} />);
+		await ready();
+
+		paste(JSON.stringify(SLOW_TO_OPEN));
+		paste("{data:");
+		await new Promise((resolve) => setTimeout(resolve, 800));
+
+		expect(screen.getByText(/^The text is not JSON/)).toBeTruthy();
+		expect(screen.queryByTestId("surface")).toBeNull();
 	});
 });

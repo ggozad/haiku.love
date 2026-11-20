@@ -2,7 +2,7 @@
 
 import { Monty } from "@pydantic/monty/wasm";
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type App, validationErrors } from "@/lib/app";
 import type { Listed } from "@/lib/apps";
 
@@ -28,6 +28,8 @@ export function Workbench({ apps }: { apps: Listed[] }) {
 	const [pasted, setPasted] = useState("");
 	const [errors, setErrors] = useState<string[]>([]);
 	const [opened, setOpened] = useState<Opened>();
+	// Each open takes the next number, and only the latest one lands.
+	const opens = useRef(0);
 
 	useEffect(() => {
 		const created = Monty.create();
@@ -40,13 +42,11 @@ export function Workbench({ apps }: { apps: Listed[] }) {
 	if (pool === undefined) return <p>Starting the sandbox…</p>;
 
 	async function open(app: unknown, grants: string[] | null) {
+		const key = ++opens.current;
 		const found = await validationErrors(pool as Monty, app);
+		if (key !== opens.current) return;
 		setErrors(found);
-		setOpened(
-			found.length > 0
-				? undefined
-				: { key: (opened?.key ?? 0) + 1, app: app as App, grants },
-		);
+		setOpened(found.length > 0 ? undefined : { key, app: app as App, grants });
 	}
 
 	function openPasted() {
@@ -54,6 +54,7 @@ export function Workbench({ apps }: { apps: Listed[] }) {
 		try {
 			app = JSON.parse(pasted);
 		} catch (error) {
+			opens.current += 1;
 			setErrors([`The text is not JSON: ${(error as Error).message}`]);
 			setOpened(undefined);
 			return;

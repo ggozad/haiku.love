@@ -131,6 +131,21 @@ describe("Preview", () => {
 		expect(screen.queryByText(/ZeroDivisionError/)).toBeNull();
 	});
 
+	test("puts back the initial data on every reset", async () => {
+		render(<Preview app={INCREMENT} grants={[]} pool={pool} />);
+		const reset = screen.getByRole("button", { name: "Reset" });
+		fireEvent.click(reset);
+		fireEvent.input(await screen.findByRole("textbox"), {
+			target: { value: "Ada" },
+		});
+		await waitFor(() => expect(state().name).toBe("Ada"));
+
+		fireEvent.click(reset);
+
+		await waitFor(() => expect(state().name).toBe(""));
+		expect(INCREMENT.data).toEqual({ count: 0, name: "" });
+	});
+
 	test("drops a result that arrives after a reset", async () => {
 		render(<Preview app={SLOW_INCREMENT} grants={[]} pool={pool} />);
 		const surface = screen.getByTestId("surface");

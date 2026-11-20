@@ -69,7 +69,10 @@ export function Preview({ app, grants, pool }: Props) {
 	function reset() {
 		generation.current += 1;
 		rendering.processMessages([
-			message("updateDataModel", { path: "/", value: app.data }),
+			message("updateDataModel", {
+				path: "/",
+				value: structuredClone(app.data),
+			}),
 		]);
 		setFailure(undefined);
 		setBusy(false);
