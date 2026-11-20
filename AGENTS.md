@@ -28,7 +28,7 @@ haiku/                   # NO __init__.py (implicit namespace package)
     ├── host.py          # Host: deterministic read_file/write_file/fetch/complete from a Fixture, only the granted ones; the prompts sent to complete
     ├── runtime.py       # act(): one handler in Monty, the new state or HandlerFailed
     ├── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer, Press `within` a container or expecting `disabled`; the state per step; NotReachable, Rejected
-    ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; build()
+    ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; build(); INSTRUCTIONS: rules, EXAMPLE (the todo app), the catalog without its message-format examples
     └── telemetry.py     # configure_logfire(): whether a token was found
 evals/
 ├── cases.yaml           # the build eval's cases (tiers state, lists, host, screens, complex): description, grants, fixture, script, expected state, files and prompts

@@ -18,7 +18,14 @@ from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_monty import AsyncMonty
 
 from haiku.love.app import App, validation_errors
-from haiku.love.builder import build, builder, chat_model
+from haiku.love.builder import (
+    EXAMPLE,
+    INSTRUCTIONS,
+    build,
+    builder,
+    catalog_guidelines,
+    chat_model,
+)
 from haiku.love.config import ModelConfig, load_config
 
 ROOT = Path(__file__).parent.parent
@@ -178,3 +185,21 @@ async def test_builder_asks_for_native_output_when_told(pool: AsyncMonty):
 
     assert app == App.model_validate(COUNTER)
     assert modes == ["native"]
+
+
+def test_the_prompt_drops_the_catalogs_message_format_examples():
+    assert "createSurface" not in INSTRUCTIONS
+    assert "Strict Hierarchy" in INSTRUCTIONS
+    assert '"components": {"Text"' in INSTRUCTIONS
+
+
+def test_the_prompts_example_is_the_todo_app():
+    todo = yaml.safe_load((APPS / "todo.yaml").read_text())["app"]
+
+    assert EXAMPLE == todo
+    assert json.dumps(EXAMPLE) in INSTRUCTIONS
+
+
+def test_catalog_instructions_without_examples_stay_whole():
+    assert catalog_guidelines("Use Row.") == "Use Row."
+    assert catalog_guidelines("Use Row.\n\n## Examples\nExample 1") == "Use Row."

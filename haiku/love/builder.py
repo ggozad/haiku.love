@@ -19,6 +19,57 @@ SIGNATURES: dict[HostFunction, str] = {
     "complete": "complete(prompt: str) -> str: a language model's reply",
 }
 
+# The todo app of tests/apps/todo.yaml, an example of the App's shape.
+EXAMPLE = {
+    "data": {"draft": "", "items": []},
+    "components": [
+        {"id": "root", "component": "Column", "children": ["draft", "add", "items"]},
+        {
+            "id": "draft",
+            "component": "TextField",
+            "label": "New item",
+            "value": {"@path": "/draft"},
+        },
+        {"id": "add_label", "component": "Text", "text": "Add"},
+        {
+            "id": "add",
+            "component": "Button",
+            "child": "add_label",
+            "action": {
+                "event": {"name": "add", "context": {"text": {"@path": "/draft"}}}
+            },
+        },
+        {
+            "id": "items",
+            "component": "List",
+            "children": {"path": "/items", "componentId": "item"},
+        },
+        {"id": "item", "component": "Row", "children": ["item_done", "item_text"]},
+        {
+            "id": "item_done",
+            "component": "CheckBox",
+            "label": "Done",
+            "value": {"@path": "done"},
+        },
+        {"id": "item_text", "component": "Text", "text": {"@path": "text"}},
+    ],
+    "handlers": {
+        "add": 'def handle(state, event):\n    item = {"text": event["text"], "done": False}\n    return {**state, "draft": "", "items": state["items"] + [item]}\n'
+    },
+}
+
+
+def catalog_guidelines(instructions: str) -> str:
+    """The catalog's own instructions without their examples, which use A2UI's message format."""
+    return instructions.split("## Examples")[0].rstrip()
+
+
+def catalog_for_prompt() -> str:
+    catalog = CATALOG.to_json()
+    catalog["instructions"] = catalog_guidelines(catalog["instructions"])
+    return json.dumps(catalog)
+
+
 INSTRUCTIONS = f"""\
 You build small apps. An app has three parts:
 
@@ -38,8 +89,11 @@ The logic:
 - A handler is Python source that defines `def handle(state, event):`. `state` is the current data model, `event` the button's context. It returns the new data model, a JSON object holding every key the app needs, e.g. `return {{**state, "count": state["count"] + 1}}`.
 - Handlers run in a sandbox: plain Python, where only json, math, re, datetime, collections and itertools can be imported. Call the host functions you are given like ordinary functions, never with `await`.
 
+An example of an app's shape, not of your task: a todo list.
+{json.dumps(EXAMPLE)}
+
 Catalog:
-{json.dumps(CATALOG.to_json())}
+{catalog_for_prompt()}
 """
 
 
