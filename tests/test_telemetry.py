@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -10,11 +11,14 @@ from haiku.love.telemetry import configure_logfire
 
 @pytest.fixture
 def offline_logfire(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    # The token check calls the Logfire API.
+    # The token check calls the Logfire API from its own thread.
     monkeypatch.setattr(
         LogfireConfig, "_initialize_credentials_from_token", lambda self, token: None
     )
     yield
+    for thread in threading.enumerate():
+        if thread.name == "check_logfire_token":
+            thread.join()
     logfire.configure(send_to_logfire=False, console=False)
 
 
