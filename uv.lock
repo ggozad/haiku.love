@@ -7,6 +7,22 @@ resolution-markers = [
 ]
 
 [[package]]
+name = "a2ui-agent-sdk"
+version = "0.12.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "a2ui-core" },
+    { name = "antlr4-python3-runtime" },
+    { name = "jsonschema" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/df/2b/5a011ee64fc398a6b784efa9119123ea7e7a919f82d33115d1b50b29ab0b/a2ui_agent_sdk-0.12.0.tar.gz", hash = "sha256:5616b30a509817bb452c4ac937f2574e4aef9090ab1808a20b9c1ab0250b0a83", size = 519388, upload-time = "2026-11-17T19:22:44.346Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7d/6f/a66e9d900592890be3aa71b2fb514277791d1c41bef7c76ef60ce09b37ea/a2ui_agent_sdk-0.12.0-py3-none-any.whl", hash = "sha256:68ac55cafb166898436cb16df19554b7b186842fbfb7efb1140b3c40cf664eed", size = 367919, upload-time = "2026-11-17T19:22:40.337Z" },
+]
+
+[[package]]
 name = "a2ui-core"
 version = "0.7.0"
 source = { registry = "https://pypi.org/simple" }
@@ -29,6 +45,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/5f/56/a8120250d128bed162cd73c76d45f6ef9991f3e068f62a8ee060afa3104a/annotated_types-0.8.0.tar.gz", hash = "sha256:13b2beaad985e05e2d6407ee4c4f35590b11f8d693a258a561055cac8f64cab7", size = 15893, upload-time = "2026-07-23T20:16:13.995Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/99/91/8acff4f5e50511b911bbccb72b8628a49c68ce14148cd9f6431094859a90/annotated_types-0.8.0-py3-none-any.whl", hash = "sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0", size = 13427, upload-time = "2026-07-23T20:16:12.938Z" },
+]
+
+[[package]]
+name = "antlr4-python3-runtime"
+version = "4.13.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/33/5f/2cdf6f7aca3b20d3f316e9f505292e1f256a32089bd702034c29ebde6242/antlr4_python3_runtime-4.13.2.tar.gz", hash = "sha256:909b647e1d2fc2b70180ac586df3933e38919c85f98ccc656a96cd3f25ef3916", size = 117467, upload-time = "2024-08-03T19:00:12.757Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/89/03/a851e84fcbb85214dc637b6378121ef9a0dd61b4c65264675d8a5c9b1ae7/antlr4_python3_runtime-4.13.2-py3-none-any.whl", hash = "sha256:fe3835eb8d33daece0e799090eda89719dbccee7aa39ef94eed3818cafa5a7e8", size = 144462, upload-time = "2024-08-03T19:00:11.134Z" },
 ]
 
 [[package]]
@@ -385,6 +410,7 @@ version = "0.1.0"
 source = { editable = "." }
 default-groups = ["dev", "evals"]
 dependencies = [
+    { name = "a2ui-agent-sdk" },
     { name = "a2ui-core" },
     { name = "pydantic-ai-slim", extra = ["logfire", "openai"] },
     { name = "pydantic-monty" },
@@ -409,6 +435,7 @@ evals = [
 
 [package.metadata]
 requires-dist = [
+    { name = "a2ui-agent-sdk", specifier = "~=0.12.0" },
     { name = "a2ui-core", specifier = "~=0.7.0" },
     { name = "pydantic-ai-slim", extras = ["logfire", "openai"], specifier = "~=2.71.0" },
     { name = "pydantic-monty", specifier = "~=1.6.0" },

@@ -20,7 +20,7 @@ class ModelConfig(BaseModel):
     temperature: float | None = None
     max_tokens: int | None = Field(default=None, gt=0)
     extra_body: dict[str, Any] | None = None
-    output: Literal["tool", "native"] = "tool"
+    output: Literal["tool", "native", "express"] = "tool"
 
 
 class Config(BaseModel):

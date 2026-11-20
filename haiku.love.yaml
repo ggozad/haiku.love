@@ -27,3 +27,20 @@ models:
       chat_template_kwargs:
         reasoning_strength: high
     output: native
+  qwen-express:
+    model: qwen3.8:latest
+    base_url: http://ollama-box:11434/v1
+    extra_body:
+      reasoning_effort: low
+    output: express
+  gemma-express:
+    model: gemma4:e4b
+    base_url: http://ollama-box:11434/v1
+    output: express
+  glimmer-express:
+    model: Inferact/Muse-Glimmer-30B-NVFP4-W4A4
+    base_url: http://gpu-box:11450/v1
+    extra_body:
+      chat_template_kwargs:
+        reasoning_strength: high
+    output: express

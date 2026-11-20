@@ -1,7 +1,8 @@
 import json
 from typing import Literal
 
-from pydantic_ai import Agent, ModelRetry, NativeOutput, RunContext
+from a2ui.inference_formats.express.prompt_generator import ExpressPromptGenerator
+from pydantic_ai import Agent, ModelRetry, NativeOutput, RunContext, TextOutput
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.profiles.openai import OpenAIModelProfile
@@ -10,6 +11,7 @@ from pydantic_monty import AsyncMonty
 
 from haiku.love.app import CATALOG, PROTOCOL_VERSION, App, validation_errors
 from haiku.love.config import ModelConfig
+from haiku.love.express import parse_express, to_reply
 from haiku.love.host import HostFunction
 
 SIGNATURES: dict[HostFunction, str] = {
@@ -70,6 +72,12 @@ def catalog_for_prompt() -> str:
     return json.dumps(catalog)
 
 
+LOGIC = """\
+The logic:
+- A handler is Python source that defines `def handle(state, event):`. `state` is the current data model, `event` the button's context. It returns the new data model, a JSON object holding every key the app needs, e.g. `return {**state, "count": state["count"] + 1}`.
+- Handlers run in a sandbox: plain Python, where only json, math, re, datetime, collections and itertools can be imported. Call the host functions you are given like ordinary functions, never with `await`.
+"""
+
 INSTRUCTIONS = f"""\
 You build small apps. An app has three parts:
 
@@ -85,15 +93,41 @@ The interface:
 - A Button's "checks" disable it while any check fails, e.g. "checks": [{{"condition": {{"@call": "required", "args": {{"value": {{"@path": "/name"}}}}}}, "message": "A name is required"}}]. Function calls use "@call", never "call". "required" passes on false, so a check that a CheckBox is ticked binds the condition to its path: {{"condition": {{"@path": "/accepted"}}}}.
 - Use only components and properties the catalog defines.
 
-The logic:
-- A handler is Python source that defines `def handle(state, event):`. `state` is the current data model, `event` the button's context. It returns the new data model, a JSON object holding every key the app needs, e.g. `return {{**state, "count": state["count"] + 1}}`.
-- Handlers run in a sandbox: plain Python, where only json, math, re, datetime, collections and itertools can be imported. Call the host functions you are given like ordinary functions, never with `await`.
-
+{LOGIC}
 An example of an app's shape, not of your task: a todo list.
 {json.dumps(EXAMPLE)}
 
 Catalog:
 {catalog_for_prompt()}
+"""
+
+EXPRESS_INSTRUCTIONS = f"""\
+You build small apps. An app has three parts: its initial data model, its interface, and its logic. Reply with these sections, each tag on a line of its own:
+
+<a2ui>
+the interface: one A2UI surface in A2UI Express, as described below
+</a2ui>
+<data>
+the initial data model, a JSON object
+</data>
+<handler name="...">
+the Python for one action; one section per action the interface sends
+</handler>
+
+The interface:
+- Show values from the data model by binding to them, e.g. $/title. Never copy values into the components.
+- An input (TextField, CheckBox, ...) bound to a path writes what the user enters to that path.
+- To repeat a component for each item of a list in the data model, give its parent _template($/items, item_template). Inside the template, bind to the item's fields with $name.
+- A button runs a handler: Event("<handler name>", {{title: $/title}}) names the handler and binds each value it needs; inside a list template, $name is that item's field.
+- A Button's checks disable it while any check fails, e.g. [?required($/name, "A name is required")]. "required" passes on false, so a check that a CheckBox is ticked is ?and([$/accepted, true], "...").
+- Set the initial data in <data>, never with $/path = value in the interface.
+- Use only components and properties the catalog defines.
+
+{LOGIC}
+An example of an app's reply, not of your task: a todo list.
+{to_reply(EXAMPLE)}
+
+{ExpressPromptGenerator([CATALOG]).generate()}
 """
 
 
@@ -116,14 +150,20 @@ def chat_model(config: ModelConfig) -> OpenAIChatModel:
 
 
 def builder(
-    model: Model, retries: int = 3, output: Literal["tool", "native"] = "tool"
+    model: Model,
+    retries: int = 3,
+    output: Literal["tool", "native", "express"] = "tool",
 ) -> Agent[AsyncMonty, App]:
     """An agent that builds an App, sending back every invalid one with its errors."""
     agent = Agent(
         model,
         deps_type=AsyncMonty,
-        output_type=NativeOutput(App) if output == "native" else App,
-        instructions=INSTRUCTIONS,
+        output_type={
+            "tool": App,
+            "native": NativeOutput(App),
+            "express": TextOutput(parse_express),
+        }[output],
+        instructions=EXPRESS_INSTRUCTIONS if output == "express" else INSTRUCTIONS,
         retries={"output": retries},
     )
 

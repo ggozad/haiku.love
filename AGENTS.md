@@ -28,14 +28,15 @@ haiku/                   # NO __init__.py (implicit namespace package)
     ├── host.py          # Host: deterministic read_file/write_file/fetch/complete from a Fixture, only the granted ones; the prompts sent to complete
     ├── runtime.py       # act(): one handler in Monty, the new state or HandlerFailed
     ├── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer, Press `within` a container or expecting `disabled`; the state per step; NotReachable, Rejected
-    ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; build(); INSTRUCTIONS: rules, EXAMPLE (the todo app), the catalog without its message-format examples
+    ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; build(); INSTRUCTIONS (JSON modes) and EXPRESS_INSTRUCTIONS share LOGIC; EXAMPLE (the todo app)
+    ├── express.py       # parse_express(): an App from an Express reply (<a2ui>, <data>, <handler> sections), every problem a ModelRetry; to_express(), to_reply()
     └── telemetry.py     # configure_logfire(): whether a token was found
 evals/
 ├── cases.yaml           # the build eval's cases (tiers state, lists, host, screens, complex): description, grants, fixture, script, expected state, files and prompts
 ├── reference/           # a hand-written app per case; tests/test_evals.py proves each passes its case
 ├── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
 └── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
-haiku.love.yaml          # the models: qwen (tool output), qwen-native, gemma (native output) on ollama-box's Ollama; glimmer, glimmer-native on gpu-box :11450
+haiku.love.yaml          # the models: qwen, gemma on ollama-box's Ollama, glimmer on gpu-box :11450, each with -native / -express variants
 tests/apps/              # hand-written apps with a script and the expected state; the browser runtime runs them too
 ```
 
@@ -138,6 +139,15 @@ Each entry is the trap and what to do.
 - **`OpenAIProvider` sends `OPENAI_API_KEY` from the environment** to any
   `base_url` when no key is given. `chat_model` passes an explicit placeholder
   so a real key never reaches a model server, or a cassette.
+- **Express output mode** (`output: express`): the model replies in text with
+  `<a2ui>` (the surface in A2UI Express), `<data>` (JSON) and one
+  `<handler name="...">` per action, each tag on a line of its own (a tag
+  inside a value does not end a section). Express compiles a missing child without
+  complaint (validation reports it), puts data written as `$/path = value`
+  into `createSurface.dataModel` (the parser refuses it: data goes in
+  `<data>`), and cannot write a check whose condition is a plain binding:
+  a ticked CheckBox is `?and([$/accepted, true], "...")`, since `and` needs
+  two values.
 - **Muse-Glimmer on vLLM takes `chat_template_kwargs.reasoning_strength`.**
   Set it to high: a low default silently cuts tool calls.
 - **Ollama takes `reasoning_effort` at the top level** of the request
