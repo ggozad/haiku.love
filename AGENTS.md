@@ -44,8 +44,12 @@ evals/
 └── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
 haiku.love.yaml          # the models: qwen, gemma on ollama-box's Ollama, glimmer on gpu-box :11450, each with -native / -express variants
 frontend/                # Next.js; apps run in the browser
-├── app/                 # routes
+├── app/                 # routes, no logic; /preview lists the apps
+├── components/
+│   ├── Workbench.tsx    # the reference and test apps, a box for a pasted App, validationErrors() before opening, the Monty pool
+│   └── Preview.tsx      # one app: A2uiSurface, handlers through act(), inert while one runs, the data model, the last failure, Reset
 └── lib/
+    ├── apps.ts          # listApps(): evals/reference in case order with each case's grants, and tests/apps
     ├── app.ts           # App, LIMITS, operations(), processor(); validationErrors(): the app's shape, A2UI errors, actions with no handler, handlers that do not load
     ├── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, the new state or a HandlerFailed
     └── play.ts          # play(): Fill/Press steps through web_core, as interaction.py; parity tests play tests/apps and the grantless eval cases on their reference apps
@@ -180,6 +184,10 @@ Each entry is the trap and what to do.
   refuses the rest. Unlike Python, it refuses the big integers too.
 - **Create the Monty pool in the browser only.** A client component still
   renders on the server, and `Monty.create()` there fails in Node.
+- **The A2UI renderer needs a browser.** Its custom elements reference
+  `HTMLElement` when loaded, so `Preview` comes in through `next/dynamic` with
+  `ssr: false`. Under vitest's jsdom they render, and Monty resolves to its
+  Node build.
 - **Next writes its own `AGENTS.md`** into `frontend/` unless
   `agentRules: false` is set in `next.config.ts`.
 - **ty treats `dict` as invariant:** type read-only parameters that accept

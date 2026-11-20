@@ -18,6 +18,12 @@ pnpm dev
 pnpm test
 ```
 
+`http://localhost:3000/preview` lists the eval's reference apps and the test
+apps, and opens an App pasted as JSON (the `app` of a row in
+`evals/results/*.jsonl`). Handlers run on Monty's WebAssembly build in the
+browser. The preview has no host functions: a handler that calls one fails
+with `NameError`.
+
 ## Evaluation
 
 ```bash

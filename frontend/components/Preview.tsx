@@ -1,0 +1,118 @@
+"use client";
+
+import { A2uiSurface } from "@a2ui/react";
+import type { ActionPayload, SurfaceModel } from "@a2ui/web_core";
+import type { Monty } from "@pydantic/monty/wasm";
+import { useEffect, useRef, useState } from "react";
+import {
+	type App,
+	message,
+	operations,
+	processor,
+	type State,
+	SURFACE_ID,
+} from "@/lib/app";
+import { act, HandlerFailed } from "@/lib/runtime";
+
+interface Props {
+	app: App;
+	/** The app's grants, or null when they are not known. */
+	grants: string[] | null;
+	pool: Monty;
+}
+
+/** An app's surface with its handlers on Monty, its data model and its last handler failure. */
+export function Preview({ app, grants, pool }: Props) {
+	const [rendering] = useState(() => {
+		const created = processor((action) => run(action));
+		created.processMessages(operations(app));
+		return created;
+	});
+	const surface = rendering.model.getSurface(SURFACE_ID) as SurfaceModel;
+	const [state, setState] = useState<State>(app.data);
+	const [failure, setFailure] = useState<HandlerFailed>();
+	const [busy, setBusy] = useState(false);
+	// A result from an earlier generation, before a reset or unmount, is dropped.
+	const generation = useRef(0);
+
+	useEffect(() => {
+		const subscription = surface.dataModel.subscribe("/", () =>
+			setState(structuredClone(surface.dataModel.get("/"))),
+		);
+		return () => {
+			subscription.unsubscribe();
+			generation.current += 1;
+		};
+	}, [surface]);
+
+	async function run(action: ActionPayload) {
+		const current = generation.current;
+		setBusy(true);
+		const result = await act(
+			pool,
+			app,
+			structuredClone(surface.dataModel.get("/")),
+			action.name,
+			action.context as State,
+		);
+		if (current !== generation.current) return;
+		if (result instanceof HandlerFailed) {
+			setFailure(result);
+		} else {
+			rendering.processMessages([
+				message("updateDataModel", { path: "/", value: result }),
+			]);
+		}
+		setBusy(false);
+	}
+
+	function reset() {
+		generation.current += 1;
+		rendering.processMessages([
+			message("updateDataModel", { path: "/", value: app.data }),
+		]);
+		setFailure(undefined);
+		setBusy(false);
+	}
+
+	const missing = grants === null ? [] : grants;
+	return (
+		<div className="grid grid-cols-[1fr_20rem] gap-6">
+			<div className="space-y-3">
+				{grants === null && (
+					<p className="text-sm text-amber-700">
+						The preview has no host functions.
+					</p>
+				)}
+				{missing.length > 0 && (
+					<p className="text-sm text-amber-700">
+						The preview has no host functions: {missing.join(", ")}.
+					</p>
+				)}
+				<div data-testid="surface" inert={busy}>
+					<A2uiSurface surface={surface as never} />
+				</div>
+			</div>
+			<div className="space-y-3">
+				<button
+					type="button"
+					className="rounded border px-3 py-1"
+					onClick={reset}
+				>
+					Reset
+				</button>
+				<pre
+					data-testid="state"
+					className="overflow-auto rounded bg-neutral-100 p-3 text-xs"
+				>
+					{JSON.stringify(state, null, 2)}
+				</pre>
+				{failure && (
+					<p className="whitespace-pre-wrap text-sm text-red-700">
+						{failure.handler}: {failure.message}
+					</p>
+				)}
+			</div>
+		</div>
+	);
+}
