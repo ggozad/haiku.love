@@ -77,6 +77,10 @@ def test_each_handler_section_becomes_a_handler():
         ),
         (reply(surface="root = Column(["), "the <a2ui> section does not compile"),
         (
+            reply(surface="root = Text($/items.name)"),
+            "the <a2ui> section does not compile",
+        ),
+        (
             reply(surface=to_express(TODO["components"]) + '\n$/draft = "x"'),
             "set the initial data in <data>",
         ),
@@ -90,6 +94,7 @@ def test_each_handler_section_becomes_a_handler():
         "data not an object",
         "repeated handler",
         "surface does not compile",
+        "surface does not tokenize",
         "data set in Express",
     ],
 )

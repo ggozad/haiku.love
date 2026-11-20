@@ -55,7 +55,8 @@ def compile_surface(express: str) -> list[dict[str, Any]]:
         messages = ExpressCompiler([CATALOG]).compile(
             express, surface_id=SURFACE_ID, version=PROTOCOL_VERSION
         )
-    except ExpressCompilerError as error:
+    # A lexer error leaves the compiler as a plain SyntaxError.
+    except (ExpressCompilerError, SyntaxError) as error:
         raise ModelRetry(f"the <a2ui> section does not compile: {error}") from error
     components: list[dict[str, Any]] = []
     for message in messages:
