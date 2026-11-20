@@ -354,7 +354,8 @@ async def main(argv: list[str]) -> None:  # pragma: no cover - needs a real mode
         )
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     for key in ("ui_valid", "logic_runs", "behaves"):
-        print(f"{key}: {sum(r[key] for r in rows)}/{len(rows)}")
+        passed = sum(r[key] for r in rows)
+        print(f"{key}: {passed}/{len(rows)} ({passed / len(rows):.0%})")
     print(path)
 
 
