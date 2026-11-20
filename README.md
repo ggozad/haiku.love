@@ -9,6 +9,15 @@ uv sync
 uv run pytest
 ```
 
+The frontend is in `frontend/`:
+
+```bash
+cd frontend
+pnpm install
+pnpm dev
+pnpm test
+```
+
 ## Evaluation
 
 ```bash

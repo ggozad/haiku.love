@@ -16,6 +16,12 @@ uv sync                      # Install dependencies
 uv run pytest                # Run tests
 uv run ty check              # Type checking
 uv run ruff check && uv run ruff format   # Lint and format Python
+
+cd frontend
+pnpm install                 # Install dependencies
+pnpm dev                     # Serve on http://localhost:3000
+pnpm test                    # Run tests, with the 100% coverage gate
+pnpm run check && pnpm run typecheck      # biome, tsc
 ```
 
 ## Project Structure
@@ -37,6 +43,10 @@ evals/
 ├── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
 └── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
 haiku.love.yaml          # the models: qwen, gemma on ollama-box's Ollama, glimmer on gpu-box :11450, each with -native / -express variants
+frontend/                # Next.js; apps run in the browser
+├── app/                 # routes, no logic
+└── lib/
+    └── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, the new state or a HandlerFailed
 tests/apps/              # hand-written apps with a script and the expected state; the browser runtime runs them too
 ```
 
@@ -118,7 +128,9 @@ Before proposing a commit, read the added comment lines on their own:
   into an error.
 - Agent tests that need no real model use pydantic-ai's `TestModel` or
   `FunctionModel`.
-- Frontend: `lib/*.test.ts` run in node, `components/**/*.test.tsx` in jsdom.
+- Frontend: vitest with v8 coverage, 100% of `lib/` and `components/`
+  including branches. `lib/*.test.ts` run in node, `components/**/*.test.tsx`
+  in jsdom. The runtime tests run Monty's wasm build on Node worker threads.
 
 ## Critical Rules
 
@@ -160,6 +172,13 @@ Each entry is the trap and what to do.
 - **`ollama-box` (tailnet) serves Ollama** at `http://ollama-box:11434/v1`. Its
   `gemma4:e4b` is GGUF Q4_K_M; the laptop's `gemma4:e4b-mlx` is a different
   quantization, so runs on the two do not pair.
+- **Monty's wasm build returns a dict as a `Map`**, a set as a `Set` and a
+  tuple as an `Array` with an own `__tuple__` property. `act()` turns the
+  new state into JSON and refuses the rest, as the Python runtime does.
+- **Create the Monty pool in the browser only.** A client component still
+  renders on the server, and `Monty.create()` there fails in Node.
+- **Next writes its own `AGENTS.md`** into `frontend/` unless
+  `agentRules: false` is set in `next.config.ts`.
 - **ty treats `dict` as invariant:** type read-only parameters that accept
   subtype dicts as `Mapping[...]`.
 
