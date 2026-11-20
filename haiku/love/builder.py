@@ -31,7 +31,7 @@ The interface:
 - An input (TextField, CheckBox, ...) bound to a path writes what the user enters to that path.
 - To repeat a component for each item of a list in the data model, give its parent "children": {{"path": "/items", "componentId": "item_template"}}. Inside the template, bind to the item's fields with paths that do not start with "/", e.g. {{"@path": "name"}}.
 - A button runs a handler: "action": {{"event": {{"name": "<handler name>", "context": {{...}}}}}}. "context" binds each value the handler needs, e.g. {{"title": {{"@path": "/title"}}}}; inside a list template, {{"@path": "name"}} is that item's field.
-- A Button's "checks" disable it while any check fails, e.g. "checks": [{{"condition": {{"@call": "required", "args": {{"value": {{"@path": "/name"}}}}}}, "message": "A name is required"}}]. Function calls use "@call", never "call".
+- A Button's "checks" disable it while any check fails, e.g. "checks": [{{"condition": {{"@call": "required", "args": {{"value": {{"@path": "/name"}}}}}}, "message": "A name is required"}}]. Function calls use "@call", never "call". "required" passes on false, so a check that a CheckBox is ticked binds the condition to its path: {{"condition": {{"@path": "/accepted"}}}}.
 - Use only components and properties the catalog defines.
 
 The logic:
