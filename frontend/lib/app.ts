@@ -39,7 +39,8 @@ export function operations(app: App) {
 	return [
 		message("createSurface", { catalogId: CATALOG_ID }),
 		message("updateComponents", { components: app.components }),
-		message("updateDataModel", { path: "/", value: app.data }),
+		// The renderer writes into the data it holds.
+		message("updateDataModel", { path: "/", value: structuredClone(app.data) }),
 	];
 }
 

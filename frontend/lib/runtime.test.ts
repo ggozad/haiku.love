@@ -1,6 +1,6 @@
 import { Monty } from "@pydantic/monty/wasm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { act, type HandlerFailed } from "./runtime";
+import { act, HandlerFailed } from "./runtime";
 
 let pool: Monty;
 
@@ -23,7 +23,7 @@ function run(source: string) {
 }
 
 function failed(result: unknown): HandlerFailed {
-	expect(result).toHaveProperty("kind");
+	expect(result).toBeInstanceOf(HandlerFailed);
 	return result as HandlerFailed;
 }
 

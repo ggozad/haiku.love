@@ -1,10 +1,12 @@
 import { type Monty, MontyError } from "@pydantic/monty/wasm";
 import { type App, describe, LIMITS, type State } from "./app";
 
-export interface HandlerFailed {
-	handler: string;
-	kind: "missing" | "raised" | "state";
-	message: string;
+export class HandlerFailed {
+	constructor(
+		readonly handler: string,
+		readonly kind: "missing" | "raised" | "state",
+		readonly message: string,
+	) {}
 }
 
 /** Run the handler for `name` and return the new state, or why it failed. */
@@ -16,11 +18,7 @@ export async function act(
 	context: State,
 ): Promise<State | HandlerFailed> {
 	if (!Object.hasOwn(app.handlers, name)) {
-		return {
-			handler: name,
-			kind: "missing",
-			message: `no handler named '${name}'`,
-		};
+		return new HandlerFailed(name, "missing", `no handler named '${name}'`);
 	}
 	let value: unknown;
 	try {
@@ -31,17 +29,17 @@ export async function act(
 		});
 	} catch (error) {
 		if (!(error instanceof MontyError)) throw error;
-		return { handler: name, kind: "raised", message: describe(error) };
+		return new HandlerFailed(name, "raised", describe(error));
 	}
 	try {
 		if (!(value instanceof Map)) throw new NotJson("is not a JSON object");
 		return toJson(value) as State;
 	} catch (error) {
-		return {
-			handler: name,
-			kind: "state",
-			message: `the new state ${(error as NotJson).message}`,
-		};
+		return new HandlerFailed(
+			name,
+			"state",
+			`the new state ${(error as NotJson).message}`,
+		);
 	}
 }
 

@@ -20,7 +20,7 @@ import {
 	type State,
 	SURFACE_ID,
 } from "./app";
-import { act, type HandlerFailed } from "./runtime";
+import { act, HandlerFailed } from "./runtime";
 
 const INPUTS = new Set([
 	"TextField",
@@ -126,16 +126,17 @@ export async function play(
 		);
 		const where = step.within ? ` within a ${step.within}` : "";
 		const item = step.item ?? 0;
-		if (item >= senders.length) {
+		const sender = senders.at(item)?.node;
+		if (sender === undefined) {
 			const count = senders.length;
+			const which = item < 0 ? `${-item} from the end` : `${item + 1}`;
 			return unreachable(
 				index,
 				count === 0
 					? `no component${where} sends '${step.press}'`
-					: `'${step.press}' is sent by ${count} component${count > 1 ? "s" : ""}${where}, not ${item + 1}`,
+					: `'${step.press}' is sent by ${count} component${count > 1 ? "s" : ""}${where}, not ${which}`,
 			);
 		}
-		const sender = senders[item].node;
 		const valid = prop(sender, "isValid") !== false;
 		if (step.disabled) {
 			return valid
@@ -161,7 +162,7 @@ export async function play(
 			step.press,
 			sent[0].context as State,
 		);
-		if ("kind" in result) return result as HandlerFailed;
+		if (result instanceof HandlerFailed) return result;
 		rendering.processMessages([
 			message("updateDataModel", { path: "/", value: result }),
 		]);

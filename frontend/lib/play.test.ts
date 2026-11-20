@@ -320,6 +320,64 @@ describe("play", () => {
 		).rejects.toThrow("no worker");
 	});
 
+	test("takes a state with a key named kind as a new state", async () => {
+		const app: App = {
+			...COUNTER,
+			handlers: {
+				...COUNTER.handlers,
+				increment:
+					"def handle(state, event):\n    return {'kind': 'note', 'count': 1}\n",
+			},
+		};
+
+		const played = await play(pool, app, [{ press: "increment" }]);
+
+		expect(played.failure).toBeUndefined();
+		expect(played.state).toEqual({ kind: "note", count: 1 });
+	});
+
+	test("leaves the app's initial data alone", async () => {
+		const app: App = {
+			data: { name: "" },
+			components: [
+				{
+					id: "root",
+					component: "TextField",
+					label: "Name",
+					value: { "@path": "/name" },
+				},
+			],
+			handlers: {},
+		};
+
+		await play(pool, app, [{ fill: "/name", value: "Ada" }]);
+
+		expect(app.data).toEqual({ name: "" });
+	});
+
+	test.each([
+		[-1, undefined],
+		[-2, "'go' is sent by 1 component, not 2 from the end"],
+	])(
+		"counts a press with item %i from the last sender",
+		async (item, error) => {
+			const app: App = {
+				data: { count: 0 },
+				components: [
+					{ id: "root", component: "Column", children: ["go"] },
+					...button({ event: { name: "go" } }),
+				],
+				handlers: {
+					go: "def handle(state, event):\n    return {'count': 1}\n",
+				},
+			};
+
+			const played = await play(pool, app, [{ press: "go", item }]);
+
+			expect(played.failure?.message).toBe(error);
+		},
+	);
+
 	test("records the state after each step", async () => {
 		const played = await play(pool, COUNTER, [
 			{ press: "increment" },
