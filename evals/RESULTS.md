@@ -1,6 +1,36 @@
 # Build eval results
 
-## 2026-11-20, commit `ccf71cc`, 23 cases
+## 2026-11-20, commit `c0984c9`, 23 cases: an App-shaped example in the prompt
+
+The prompt keeps the catalog's components, functions and guidelines, drops
+its two examples in A2UI's message format, and shows the todo app as an
+example of the App's shape. Same models, settings and config hashes as the
+run below; each pair compares the same model before and after.
+
+| Run | Model | Output | behaves | ui_valid | retries | time | vs. previous run |
+|---|---|---|---|---|---|---|---|
+| `qwen.f5a46b46` | qwen3.8:latest | tool | **23** | 23 | 2 | 1138 s | 21 → 23, b=2 c=0, p=0.50 |
+| `gemma.5492daa1` | gemma4:e4b | native | **12** | 20 | 29 | 239 s | 12 → 12, b=2 c=2, p=1.00 |
+| `glimmer-native.7d5467d4` | Muse-Glimmer-30B | native | **21** | 21 | 7 | 982 s | 21 → 21, b=2 c=2, p=1.00 |
+
+| Tier | Qwen | gemma | Glimmer |
+|---|---|---|---|
+| state (4) | 4 | 4 | 3 |
+| lists (4) | 4 | 0 | 4 |
+| host (6) | 6 | 5 | 6 |
+| screens (1) | 1 | 0 | 1 |
+| complex (8) | 8 | 3 | 7 |
+
+Failures: Qwen none. Glimmer: `tip` and `cart`, retries ran out. gemma:
+`todo`, `confirm`, `assistant` (retries ran out), `poll` (no `vote` sender),
+`board` (no `start` within a Card), `shopping`, `expenses`, `exchange`
+(wrong state), `tabs`, `cart`, `survey` (handler errors).
+
+- No pass rate moved significantly. Retries fell for every model: Qwen 11 →
+  2, gemma 35 → 29, Glimmer 52 → 7. Glimmer no longer opens with a reply in
+  the catalog's message format, and its run takes 44% less time.
+
+## 2026-11-20, commit `ccf71cc`, 23 cases: the catalog's own examples in the prompt
 
 One run per model, cases in file order, one request at a time. `behaves` is
 the score that counts: the app validated, every scripted step ran, and the
