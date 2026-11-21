@@ -47,7 +47,7 @@ frontend/                # Next.js; apps run in the browser
 ├── app/                 # routes, no logic; /preview lists the apps
 ├── components/
 │   ├── Workbench.tsx    # the reference and test apps, a box for a pasted App, validationErrors() before opening, the Monty pool
-│   └── Preview.tsx      # one app: A2uiSurface, handlers through act(), inert while one runs, the data model, the last failure, Reset
+│   └── Preview.tsx      # one app: A2uiSurface with Markdown from @a2ui/markdown-it, handlers through act(), inert while one runs, the data model, the last failure, Reset
 └── lib/
     ├── apps.ts          # listApps(): evals/reference in case order with each case's grants, and tests/apps
     ├── app.ts           # App, LIMITS, operations(), processor(); validationErrors(): the app's shape, A2UI errors, actions with no handler, handlers that do not load

@@ -159,6 +159,21 @@ describe("Preview", () => {
 		expect(state().count).toBe(0);
 	});
 
+	test("renders a text's Markdown", async () => {
+		const app: App = {
+			data: {},
+			components: [{ id: "root", component: "Text", text: "**bold**" }],
+			handlers: {},
+		};
+		render(<Preview app={app} grants={[]} pool={pool} />);
+
+		await waitFor(() =>
+			expect(
+				screen.getByTestId("surface").querySelector("strong")?.textContent,
+			).toBe("bold"),
+		);
+	});
+
 	test("names the grants the preview lacks", () => {
 		render(<Preview app={INCREMENT} grants={["fetch"]} pool={pool} />);
 

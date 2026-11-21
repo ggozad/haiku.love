@@ -1,6 +1,7 @@
 "use client";
 
-import { A2uiSurface } from "@a2ui/react";
+import { renderMarkdown } from "@a2ui/markdown-it";
+import { A2uiSurface, MarkdownContext } from "@a2ui/react";
 import type { ActionPayload, SurfaceModel } from "@a2ui/web_core";
 import type { Monty } from "@pydantic/monty/wasm";
 import { useEffect, useRef, useState } from "react";
@@ -93,7 +94,9 @@ export function Preview({ app, grants, pool }: Props) {
 					</p>
 				)}
 				<div data-testid="surface" inert={busy}>
-					<A2uiSurface surface={surface as never} />
+					<MarkdownContext.Provider value={renderMarkdown}>
+						<A2uiSurface surface={surface as never} />
+					</MarkdownContext.Provider>
 				</div>
 			</div>
 			<div className="space-y-3">
