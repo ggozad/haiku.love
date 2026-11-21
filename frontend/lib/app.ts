@@ -81,9 +81,13 @@ export async function validationErrors(
 	}
 	for (const [name, source] of Object.entries(app.handlers)) {
 		try {
-			await using session = await pool.checkout({ limits: LIMITS });
-			await session.feedRun(source);
-			await session.feedRun("handle");
+			const session = await pool.checkout({ limits: LIMITS });
+			try {
+				await session.feedRun(source);
+				await session.feedRun("handle");
+			} finally {
+				await session.close();
+			}
 		} catch (error) {
 			if (!(error instanceof MontyError)) throw error;
 			errors.push(`handler '${name}': ${describe(error)}`);

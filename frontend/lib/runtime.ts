@@ -22,11 +22,15 @@ export async function act(
 	}
 	let value: unknown;
 	try {
-		await using session = await pool.checkout({ limits: LIMITS });
-		await session.feedRun(app.handlers[name]);
-		value = await session.feedRun("handle(state, event)", {
-			inputs: { state, event: context },
-		});
+		const session = await pool.checkout({ limits: LIMITS });
+		try {
+			await session.feedRun(app.handlers[name]);
+			value = await session.feedRun("handle(state, event)", {
+				inputs: { state, event: context },
+			});
+		} finally {
+			await session.close();
+		}
 	} catch (error) {
 		if (!(error instanceof MontyError)) throw error;
 		return new HandlerFailed(name, "raised", describe(error));
