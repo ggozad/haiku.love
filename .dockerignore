@@ -1,0 +1,7 @@
+.env
+.git
+.venv
+**/node_modules
+**/.next
+frontend/coverage
+evals/results

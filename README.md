@@ -24,6 +24,9 @@ apps, and opens an App pasted as JSON (the `app` of a row in
 browser. The preview has no host functions: a handler that calls one fails
 with `NameError`.
 
+`docker compose up --build` serves the production build at
+`http://127.0.0.1:30904/preview`.
+
 ## Evaluation
 
 ```bash
