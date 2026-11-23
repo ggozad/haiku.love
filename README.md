@@ -10,7 +10,7 @@ uv run pytest
 ```
 
 `uv run python -m haiku.love.server` serves a chat agent over AG-UI at
-`http://127.0.0.1:8000/agent`. `--model` (or `HAIKU_LOVE_MODEL`) names a model
+`http://127.0.0.1:8000/v1/chat/stream`. `--model` (or `HAIKU_LOVE_MODEL`) names a model
 in `haiku.love.yaml`, `qwen` by default, for the chat and the builder. `--host`
 and `--port` set where it listens. The agent talks with the user and builds the
 app with its `build_app` tool, which sends the app as AG-UI state,
@@ -20,7 +20,9 @@ errors.
 The server keeps chat sessions in one SQLite file, `HAIKU_LOVE_SESSIONS`
 (`sessions.db` in the working directory by default): `GET/POST /api/sessions`,
 `GET/PATCH/DELETE /api/sessions/{id}`, and `GET /api/sessions/{id}/app`, which
-downloads the session's app as JSON.
+downloads the session's app as JSON. A chat run names its session as AG-UI's
+`threadId` and sends one new user message: the history and the app come from
+the store, and the turn is stored when the run completes.
 
 The frontend is in `frontend/`:
 
@@ -31,10 +33,11 @@ pnpm dev
 pnpm test
 ```
 
-`http://localhost:3000/` is a chat with the builder: each message builds an
-app, and the app opens beside the chat. Next forwards `/api/agent` to
-`HAIKU_LOVE_AGENT_URL`, `http://127.0.0.1:8000/agent` by default, read when the
-frontend is built or `pnpm dev` starts.
+`http://localhost:3000/` is the chat: describe an app, answer the agent's
+questions, and the app it builds opens beside the conversation. The session
+menu starts, switches, renames and deletes sessions, and downloads a session's
+app. The frontend forwards `/api/backend/*` to `HAIKU_LOVE_BACKEND_URL`
+(`http://127.0.0.1:8000` by default), read on each request.
 
 `http://localhost:3000/preview` lists the eval's reference apps and the test
 apps, and opens an App pasted as JSON (the `app` of a row in
@@ -46,7 +49,8 @@ with `NameError`.
 chat at `http://127.0.0.1:30904/` and the preview at
 `http://127.0.0.1:30904/preview`. The builder uses `HAIKU_LOVE_MODEL` (`qwen` by
 default) from the mounted `haiku.love.yaml`, and `.env` when it exists, for
-`LOGFIRE_TOKEN`. Only the frontend publishes a port.
+`LOGFIRE_TOKEN`. Sessions live on the `sessions` volume. Only the frontend
+publishes a port.
 
 ## Evaluation
 

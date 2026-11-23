@@ -38,7 +38,7 @@ haiku/                   # NO __init__.py (implicit namespace package)
     ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; prompt(), build(), retry_text(), rejection(); INSTRUCTIONS (JSON modes) and EXPRESS_INSTRUCTIONS share LOGIC; EXAMPLE (the todo app)
     ├── express.py       # parse_express(): an App from an Express reply (<a2ui>, <data>, <handler> sections), every problem a ModelRetry; to_express(), to_reply()
     ├── chat.py          # chat_agent(): talks with the user, builds with build_app (sequential), which puts the App in ChatDeps.state and sends it as STATE_SNAPSHOT, or returns the builder's final rejection
-    ├── server.py        # create_app(): POST /agent, AG-UI runs of the chat agent on the client's messages, and the session routes; `python -m haiku.love.server`
+    ├── server.py        # create_app(): POST /v1/chat/stream, a chat run on a stored session (start_turn: one new user message, history and state from the store; turn_events: the turn committed, shielded, before RUN_FINISHED), and the session routes; `python -m haiku.love.server`
     ├── sessions.py      # Sessions: chat sessions in one SQLite file (HAIKU_LOVE_SESSIONS, default sessions.db), messages, state and committed run ids; admit/release hold a session for one run; the /api/sessions routes, /app downloads the session's App
     └── telemetry.py     # configure_logfire(): whether a token was found
 evals/
@@ -46,21 +46,26 @@ evals/
 ├── reference/           # a hand-written app per case; tests/test_evals.py proves each passes its case
 ├── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
 └── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
-Dockerfile               # the builder's image; compose.yaml runs it beside frontend/Dockerfile, which takes HAIKU_LOVE_AGENT_URL as a build argument
+Dockerfile               # the builder's image; compose.yaml runs it beside frontend/Dockerfile, sessions on a volume, HAIKU_LOVE_BACKEND_URL at runtime
 haiku.love.yaml          # the models: qwen, gemma on ollama-box's Ollama, glimmer on gpu-box :11450, each with -native / -express variants
 frontend/                # Next.js; apps run in the browser
-├── app/                 # routes, no logic; / is the chat, /preview lists the apps; next.config.ts rewrites /api/agent to HAIKU_LOVE_AGENT_URL, read at build
+├── app/                 # routes, no logic; / is the chat, /preview lists the apps, /api/backend/* forwards to the backend through lib/proxy.ts
 ├── components/
-│   ├── Chat.tsx         # messages to the builder over AG-UI (HttpAgent), each run's outcome, the app of a STATE_SNAPSHOT opened
+│   ├── chat/            # after haiku.rag's chat: ChatPage (a session over HttpAgent, runs settled against the store, the app pane following the state), MessageList, Activity, Composer, SessionMenu, Markdown
+│   ├── ui/              # shadcn/ui parts the chat uses, trimmed to what it uses
 │   ├── Workbench.tsx    # the reference and test apps, a box for a pasted App
 │   ├── AppPane.tsx      # useOpening(): validationErrors() before opening, the latest open lands; AppPane: the errors or the Preview
 │   └── Preview.tsx      # one app: A2uiSurface with Markdown from @a2ui/markdown-it, handlers through act(), inert while one runs, the data model, the last failure, Reset
 └── lib/
     ├── monty.ts         # useMonty(): the page's Monty pool, created in the browser
+    ├── backend.ts       # Backend: the session routes, the stream URL, reconcile() of a run the page did not see finish
+    ├── chat.ts          # segments(), activitySummary(), runTurn() with its checkpoint undo, drafts and the pending run in sessionStorage
+    ├── proxy.ts         # proxy(): forwards a request to the backend, streaming both bodies; backendUrl() from HAIKU_LOVE_BACKEND_URL
     ├── apps.ts          # listApps(): evals/reference in case order with each case's grants, and tests/apps
     ├── app.ts           # App, LIMITS, operations(), processor(); validationErrors(): the app's shape, A2UI errors, actions with no handler, handlers that do not load
     ├── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, the new state or a HandlerFailed
     └── play.ts          # play(): Fill/Press steps through web_core, as interaction.py; parity tests play tests/apps and the grantless eval cases on their reference apps
+frontend/test/backend.ts # a stub backend for component tests: the session routes in memory, scripted AG-UI runs
 tests/apps/              # hand-written apps with a script and the expected state; frontend/lib/play.test.ts plays the ones without grants
 ```
 
@@ -195,6 +200,9 @@ Each entry is the trap and what to do.
   `HTMLElement` when loaded, so `Preview` comes in through `next/dynamic` with
   `ssr: false`. Under vitest's jsdom they render, and Monty resolves to its
   Node build.
+- **Next's rewrite proxy cuts a stream at about 30 s**, and a chat turn with a
+  build outlasts it. The browser reaches the backend through the route handler
+  in `app/api/backend/`, which streams both bodies with no timeout.
 - **Next writes its own `AGENTS.md`** into `frontend/` unless
   `agentRules: false` is set in `next.config.ts`.
 - **ty treats `dict` as invariant:** type read-only parameters that accept
