@@ -38,7 +38,7 @@ from pydantic_evals.evaluators import Evaluator, EvaluatorContext
 from pydantic_monty import AsyncMonty
 
 from haiku.love.app import App
-from haiku.love.builder import build, builder, chat_model
+from haiku.love.builder import build, builder, chat_model, retry_text
 from haiku.love.config import ModelConfig, load_config
 from haiku.love.host import Fixture, Host, HostFunction
 from haiku.love.interaction import Played, Step, play
@@ -137,7 +137,7 @@ async def outcome(
     responses = [m for m in messages if isinstance(m, ModelResponse)]
     result.requests = len(responses)
     result.retry_errors = [
-        part.content if isinstance(part.content, str) else json.dumps(part.content)
+        retry_text(part)
         for message in messages
         for part in message.parts
         if (isinstance(part, ToolReturnPart) and part.outcome == "retried")

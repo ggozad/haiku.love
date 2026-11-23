@@ -16,6 +16,7 @@ uv sync                      # Install dependencies
 uv run pytest                # Run tests
 uv run ty check              # Type checking
 uv run ruff check && uv run ruff format   # Lint and format Python
+uv run python -m haiku.love.server       # The builder over AG-UI on :8000
 
 cd frontend
 pnpm install                 # Install dependencies
@@ -34,8 +35,9 @@ haiku/                   # NO __init__.py (implicit namespace package)
     ├── host.py          # Host: deterministic read_file/write_file/fetch/complete from a Fixture, only the granted ones; the prompts sent to complete
     ├── runtime.py       # act(): one handler in Monty, the new state or HandlerFailed
     ├── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer, Press `within` a container or expecting `disabled`; the state per step; NotReachable, Rejected
-    ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; build(); INSTRUCTIONS (JSON modes) and EXPRESS_INSTRUCTIONS share LOGIC; EXAMPLE (the todo app)
+    ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; prompt(), build(), retry_text(); INSTRUCTIONS (JSON modes) and EXPRESS_INSTRUCTIONS share LOGIC; EXAMPLE (the todo app)
     ├── express.py       # parse_express(): an App from an Express reply (<a2ui>, <data>, <handler> sections), every problem a ModelRetry; to_express(), to_reply()
+    ├── server.py        # create_app(): POST /agent, AG-UI runs building from the latest user message, the App as STATE_SNAPSHOT, the final rejection in RUN_ERROR; `python -m haiku.love.server`
     └── telemetry.py     # configure_logfire(): whether a token was found
 evals/
 ├── cases.yaml           # the build eval's cases (tiers state, lists, host, screens, complex): description, grants, fixture, script, expected state, files and prompts
@@ -73,12 +75,11 @@ tests/apps/              # hand-written apps with a script and the expected stat
   (`AbstractCapability`) with their own toolsets.
 - **Transport:** AG-UI (`ag-ui-protocol` on the backend, `@ag-ui/client` on the
   frontend).
-- **Generated UI:** A2UI. Surfaces travel as an `a2ui-surface` activity
-  (`ACTIVITY_SNAPSHOT`), and a user action comes back in
-  `forwardedProps.a2uiAction.userAction`, the conventions of
-  `@ag-ui/a2ui-middleware`. The model writes A2UI Express where it can, and the
-  agent SDK compiles it to A2UI JSON. Every surface passes strict validation
-  before the client sees it.
+- **Generated UI:** A2UI. A built App travels as AG-UI state, `{"app": ...}`
+  in a `STATE_SNAPSHOT`: it carries its data and handlers, and its actions run
+  in the browser. The model writes A2UI Express where it can, and the agent
+  SDK compiles it to A2UI JSON. Every surface passes strict validation before
+  the client sees it.
 - **Logic:** Monty. An app's logic runs as Python in the Monty sandbox, and
   its only I/O is the host functions it is granted (files, network, a model and
   the like). Apps run on `@pydantic/monty/wasm`. The backend checks programs

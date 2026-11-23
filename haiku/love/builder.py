@@ -3,6 +3,7 @@ from typing import Literal
 
 from a2ui.inference_formats.express.prompt_generator import ExpressPromptGenerator
 from pydantic_ai import Agent, ModelRetry, NativeOutput, RunContext, TextOutput
+from pydantic_ai.messages import RetryFeedbackPart, ToolReturnPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.profiles.openai import OpenAIModelProfile
@@ -178,17 +179,27 @@ def builder(
     return agent
 
 
-async def build(
-    agent: Agent[AsyncMonty, App],
-    pool: AsyncMonty,
-    description: str,
-    grants: list[HostFunction],
-) -> App:
+def prompt(description: str, grants: list[HostFunction]) -> str:
+    """The builder's request: the app's description and the host functions it may call."""
     functions = (
         "Host functions the handlers may call:\n"
         + "\n".join(f"- {SIGNATURES[name]}" for name in grants)
         if grants
         else "No host functions are available."
     )
-    result = await agent.run(f"{description}\n\n{functions}", deps=pool)
+    return f"{description}\n\n{functions}"
+
+
+def retry_text(part: ToolReturnPart | RetryFeedbackPart) -> str:
+    """What a retry sent back to the model."""
+    return part.content if isinstance(part.content, str) else json.dumps(part.content)
+
+
+async def build(
+    agent: Agent[AsyncMonty, App],
+    pool: AsyncMonty,
+    description: str,
+    grants: list[HostFunction],
+) -> App:
+    result = await agent.run(prompt(description, grants), deps=pool)
     return result.output
