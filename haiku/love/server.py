@@ -117,6 +117,7 @@ def create_app(
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m haiku.love.server")
     parser.add_argument("--model", default=os.environ.get("HAIKU_LOVE_MODEL", "qwen"))
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
     models = load_config().models
@@ -127,7 +128,7 @@ def main(argv: list[str] | None = None) -> None:
     config = models[args.model]  # pragma: no cover - starts a server
     configure_logfire()  # pragma: no cover
     uvicorn.run(
-        create_app(chat_model(config), config.output), port=args.port
+        create_app(chat_model(config), config.output), host=args.host, port=args.port
     )  # pragma: no cover
 
 

@@ -44,6 +44,7 @@ evals/
 ├── reference/           # a hand-written app per case; tests/test_evals.py proves each passes its case
 ├── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
 └── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
+Dockerfile               # the builder's image; compose.yaml runs it beside frontend/Dockerfile, which takes HAIKU_LOVE_AGENT_URL as a build argument
 haiku.love.yaml          # the models: qwen, gemma on ollama-box's Ollama, glimmer on gpu-box :11450, each with -native / -express variants
 frontend/                # Next.js; apps run in the browser
 ├── app/                 # routes, no logic; / is the chat, /preview lists the apps; next.config.ts rewrites /api/agent to HAIKU_LOVE_AGENT_URL, read at build

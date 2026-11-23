@@ -11,7 +11,8 @@ uv run pytest
 
 `uv run python -m haiku.love.server` serves the builder over AG-UI at
 `http://127.0.0.1:8000/agent`. `--model` (or `HAIKU_LOVE_MODEL`) names a model
-in `haiku.love.yaml`, `qwen` by default. Each run builds an app from its latest
+in `haiku.love.yaml`, `qwen` by default. `--host` and `--port` set where it
+listens. Each run builds an app from its latest
 user message and sends it as AG-UI state, `{"app": ...}`. A run whose retries
 run out ends with `RUN_ERROR` holding the last reply's errors.
 
@@ -35,8 +36,11 @@ apps, and opens an App pasted as JSON (the `app` of a row in
 browser. The preview has no host functions: a handler that calls one fails
 with `NameError`.
 
-`docker compose up --build` serves the production build at
-`http://127.0.0.1:30904/preview`.
+`docker compose up --build` runs the builder and the production frontend: the
+chat at `http://127.0.0.1:30904/` and the preview at
+`http://127.0.0.1:30904/preview`. The builder uses `HAIKU_LOVE_MODEL` (`qwen` by
+default) from the mounted `haiku.love.yaml`, and `.env` when it exists, for
+`LOGFIRE_TOKEN`. Only the frontend publishes a port.
 
 ## Evaluation
 
