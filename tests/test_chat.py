@@ -18,8 +18,9 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_monty import AsyncMonty
 
+from haiku.love.app import CATALOG
 from haiku.love.builder import EXAMPLE, builder, prompt, rejection
-from haiku.love.chat import ChatDeps, chat_agent
+from haiku.love.chat import INSTRUCTIONS, ChatDeps, chat_agent
 
 Output = Literal["tool", "native", "express"]
 ROUTES: list[Output] = ["tool", "native", "express"]
@@ -169,3 +170,13 @@ def test_a_rejection_without_a_known_cause_is_the_error_itself() -> None:
     error = UnexpectedModelBehavior("Exceeded maximum output retries (0)")
 
     assert rejection(error) == "Exceeded maximum output retries (0)"
+
+
+def test_the_instructions_name_every_component_an_app_can_use() -> None:
+    for name in CATALOG.to_json()["components"]:
+        assert name in INSTRUCTIONS
+
+
+def test_the_instructions_state_what_an_app_cannot_do() -> None:
+    for limit in ("styles", "JavaScript", "timer", "drag", "network"):
+        assert limit in INSTRUCTIONS
