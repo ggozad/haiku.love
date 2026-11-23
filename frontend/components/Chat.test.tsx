@@ -75,6 +75,14 @@ function built(app: unknown): Reply {
 	};
 }
 
+function said(text: string): object[] {
+	return [
+		{ type: "TEXT_MESSAGE_START", messageId: "m", role: "assistant" },
+		{ type: "TEXT_MESSAGE_CONTENT", messageId: "m", delta: text },
+		{ type: "TEXT_MESSAGE_END", messageId: "m" },
+	];
+}
+
 function failed(message: string): Reply {
 	return { events: [{ type: "RUN_ERROR", message }] };
 }
@@ -120,6 +128,37 @@ describe("Chat", () => {
 		expect(bodies[0].messages).toMatchObject([
 			{ role: "user", content: "A counter." },
 		]);
+	});
+
+	test("shows a question the builder asks", async () => {
+		const { url } = await agent({
+			events: [
+				...said("What should it count?"),
+				{ type: "RUN_FINISHED", threadId: "t", runId: "r" },
+			],
+		});
+		render(<Chat url={url} />);
+		await ready();
+
+		send("A counter.");
+
+		await screen.findByText("What should it count?");
+		expect(screen.queryByTestId("surface")).toBeNull();
+	});
+
+	test("shows the builder's explanation of a failed build", async () => {
+		const { url } = await agent({
+			events: [
+				...said("The build failed: action 'add' has no handler."),
+				{ type: "RUN_FINISHED", threadId: "t", runId: "r" },
+			],
+		});
+		render(<Chat url={url} />);
+		await ready();
+
+		send("A todo list.");
+
+		await screen.findByText("The build failed: action 'add' has no handler.");
 	});
 
 	test("shows why a run failed", async () => {

@@ -36,10 +36,12 @@ export function Chat({ url }: { url: string }) {
 		agent.addMessage({ id: crypto.randomUUID(), role: "user", content: text });
 		setRunning(true);
 		try {
-			// The builder's replies are the apps themselves, so the chat shows what came of each run.
 			await agent.runAgent(
 				{},
 				{
+					onTextMessageEndEvent({ textMessageBuffer }) {
+						say("builder", textMessageBuffer);
+					},
 					onStateSnapshotEvent({ event }) {
 						say("builder", "Built the app.");
 						opening.open(sandbox, event.snapshot.app, []);

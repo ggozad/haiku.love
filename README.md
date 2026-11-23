@@ -9,12 +9,13 @@ uv sync
 uv run pytest
 ```
 
-`uv run python -m haiku.love.server` serves the builder over AG-UI at
+`uv run python -m haiku.love.server` serves a chat agent over AG-UI at
 `http://127.0.0.1:8000/agent`. `--model` (or `HAIKU_LOVE_MODEL`) names a model
-in `haiku.love.yaml`, `qwen` by default. `--host` and `--port` set where it
-listens. Each run builds an app from its latest
-user message and sends it as AG-UI state, `{"app": ...}`. A run whose retries
-run out ends with `RUN_ERROR` holding the last reply's errors.
+in `haiku.love.yaml`, `qwen` by default, for the chat and the builder. `--host`
+and `--port` set where it listens. The agent talks with the user and builds the
+app with its `build_app` tool, which sends the app as AG-UI state,
+`{"app": ...}`. A build that fails reaches the agent with the builder's last
+errors.
 
 The frontend is in `frontend/`:
 

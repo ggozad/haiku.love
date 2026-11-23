@@ -35,9 +35,10 @@ haiku/                   # NO __init__.py (implicit namespace package)
     ├── host.py          # Host: deterministic read_file/write_file/fetch/complete from a Fixture, only the granted ones; the prompts sent to complete
     ├── runtime.py       # act(): one handler in Monty, the new state or HandlerFailed
     ├── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer, Press `within` a container or expecting `disabled`; the state per step; NotReachable, Rejected
-    ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; prompt(), build(), retry_text(); INSTRUCTIONS (JSON modes) and EXPRESS_INSTRUCTIONS share LOGIC; EXAMPLE (the todo app)
+    ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; prompt(), build(), retry_text(), rejection(); INSTRUCTIONS (JSON modes) and EXPRESS_INSTRUCTIONS share LOGIC; EXAMPLE (the todo app)
     ├── express.py       # parse_express(): an App from an Express reply (<a2ui>, <data>, <handler> sections), every problem a ModelRetry; to_express(), to_reply()
-    ├── server.py        # create_app(): POST /agent, AG-UI runs building from the latest user message, the App as STATE_SNAPSHOT, the final rejection in RUN_ERROR; `python -m haiku.love.server`
+    ├── chat.py          # chat_agent(): talks with the user, builds with build_app (sequential), which puts the App in ChatDeps.state and sends it as STATE_SNAPSHOT, or returns the builder's final rejection
+    ├── server.py        # create_app(): POST /agent, AG-UI runs of the chat agent on the client's messages; `python -m haiku.love.server`
     └── telemetry.py     # configure_logfire(): whether a token was found
 evals/
 ├── cases.yaml           # the build eval's cases (tiers state, lists, host, screens, complex): description, grants, fixture, script, expected state, files and prompts

@@ -2,7 +2,16 @@ import json
 from typing import Literal
 
 from a2ui.inference_formats.express.prompt_generator import ExpressPromptGenerator
-from pydantic_ai import Agent, ModelRetry, NativeOutput, RunContext, TextOutput
+from pydantic import ValidationError
+from pydantic_ai import (
+    Agent,
+    ModelRetry,
+    NativeOutput,
+    RunContext,
+    TextOutput,
+    UnexpectedModelBehavior,
+)
+from pydantic_ai.exceptions import ToolRetryError
 from pydantic_ai.messages import RetryFeedbackPart, ToolReturnPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
@@ -193,6 +202,18 @@ def prompt(description: str, grants: list[HostFunction]) -> str:
 def retry_text(part: ToolReturnPart | RetryFeedbackPart) -> str:
     """What a retry sent back to the model."""
     return part.content if isinstance(part.content, str) else json.dumps(part.content)
+
+
+def rejection(error: UnexpectedModelBehavior) -> str:
+    """Why the builder's final app was rejected, when it ran out of retries."""
+    cause = error.__cause__
+    if isinstance(cause, ModelRetry):
+        return cause.message
+    if isinstance(cause, ToolRetryError):
+        return retry_text(cause.tool_retry)
+    if isinstance(cause, ValidationError):
+        return str(cause)
+    return str(error)
 
 
 async def build(

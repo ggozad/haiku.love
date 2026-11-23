@@ -1,8 +1,14 @@
-from collections.abc import AsyncIterator
+import json
+from collections.abc import AsyncIterator, Callable
+from typing import Any, Literal
 
 import pydantic_ai.models
 import pytest
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_monty import AsyncMonty
+
+from haiku.love.express import to_reply
 
 setattr(pydantic_ai.models, "ALLOW_MODEL_REQUESTS", False)
 
@@ -21,3 +27,77 @@ def allow_model_requests(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(scope="module")
 def vcr_config() -> dict[str, list[str]]:
     return {"filter_headers": ["authorization"]}
+
+
+Output = Literal["tool", "native", "express"]
+# A builder's reply: an App as the route writes it, or raw text.
+BuilderReply = dict[str, Any] | str
+# A chat turn: a text reply, or the descriptions of build_app calls in one response.
+ChatTurn = str | list[str]
+Scripted = tuple[FunctionModel, list[list[ModelMessage]]]
+
+
+@pytest.fixture
+def builder_replying() -> Callable[..., Scripted]:
+    """A builder model answering each request with the next reply, and the messages it saw."""
+
+    def make(output: Output, *replies: BuilderReply) -> Scripted:
+        seen: list[list[ModelMessage]] = []
+
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            seen.append(messages)
+            reply = replies[len(seen) - 1]
+            if isinstance(reply, str):
+                text = reply
+            elif output == "express":
+                text = to_reply(reply)
+            else:
+                text = json.dumps(reply)
+            if output == "tool":
+                return ModelResponse(
+                    parts=[ToolCallPart(info.output_tools[0].name, text)]
+                )
+            return ModelResponse(parts=[TextPart(text)])
+
+        return FunctionModel(respond), seen
+
+    return make
+
+
+@pytest.fixture
+def chat_replying() -> Callable[..., Scripted]:
+    """A chat model taking each turn in order, streamed or not, and the messages it saw."""
+
+    def make(*turns: ChatTurn) -> Scripted:
+        seen: list[list[ModelMessage]] = []
+
+        def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+            seen.append(messages)
+            turn = turns[len(seen) - 1]
+            if isinstance(turn, str):
+                return ModelResponse(parts=[TextPart(turn)])
+            return ModelResponse(
+                parts=[
+                    ToolCallPart("build_app", {"description": d}, tool_call_id=f"b{i}")
+                    for i, d in enumerate(turn)
+                ]
+            )
+
+        async def stream(
+            messages: list[ModelMessage], info: AgentInfo
+        ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+            seen.append(messages)
+            turn = turns[len(seen) - 1]
+            if isinstance(turn, str):
+                yield turn
+                return
+            yield {
+                i: DeltaToolCall(
+                    "build_app", json.dumps({"description": d}), tool_call_id=f"b{i}"
+                )
+                for i, d in enumerate(turn)
+            }
+
+        return FunctionModel(respond, stream_function=stream), seen
+
+    return make
