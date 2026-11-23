@@ -9,6 +9,7 @@ export default defineConfig({
 	},
 	test: {
 		include: ["lib/**/*.test.ts", "components/**/*.test.tsx"],
+		setupFiles: ["./vitest.setup.ts"],
 		coverage: {
 			provider: "v8",
 			include: ["lib/**", "components/**"],

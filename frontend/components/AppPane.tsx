@@ -23,6 +23,8 @@ export interface Opening {
 	open(pool: Monty, app: unknown, grants: string[] | null): Promise<void>;
 	/** Shows the errors in place of any app. */
 	refuse(errors: string[]): void;
+	/** Removes the app and its errors, and drops any open still validating. */
+	clear(): void;
 }
 
 export function useOpening(): Opening {
@@ -57,7 +59,7 @@ export function useOpening(): Opening {
 		setOpened(undefined);
 	}
 
-	return { errors, opened, open, refuse };
+	return { errors, opened, open, refuse, clear: () => refuse([]) };
 }
 
 /** Why the app cannot open, or its preview. */

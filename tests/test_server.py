@@ -1,34 +1,47 @@
+import asyncio
+import gc
 import json
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from typing import Any, Literal
 
 import pytest
+from ag_ui.core import RunAgentInput
 from pydantic_ai.messages import ModelMessage, ModelRequest, UserPromptPart
 from pydantic_ai.models import Model
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_monty import AsyncMonty
+from starlette.applications import Starlette
+from starlette.exceptions import HTTPException
 from starlette.testclient import TestClient
 
 from haiku.love.app import App, validation_errors
-from haiku.love.builder import EXAMPLE, chat_model
+from haiku.love.builder import EXAMPLE, builder, chat_model
+from haiku.love.chat import ChatDeps, chat_agent
 from haiku.love.config import load_config
-from haiku.love.server import create_app, main
+from haiku.love.server import create_app, main, start_turn
+from haiku.love.sessions import Sessions
 
 ROOT = Path(__file__).parent.parent
-COUNTER_APP = {**EXAMPLE, "data": {"draft": "x", "items": []}}
+DRAFTED = {**EXAMPLE, "data": {"draft": "x", "items": []}}
+Output = Literal["tool", "native", "express"]
 
 
-def run_input(*texts: str, **extra: Any) -> dict[str, Any]:
-    """An AG-UI run input: the user's messages, each answered by the assistant but the last."""
-    messages: list[dict[str, Any]] = []
-    for i, text in enumerate(texts):
-        messages.append({"id": f"u{i}", "role": "user", "content": text})
-        if i < len(texts) - 1:
-            messages.append({"id": f"a{i}", "role": "assistant", "content": "Done."})
+def run_input(
+    session: str,
+    text: str,
+    history: list[dict[str, Any]] | None = None,
+    run: str = "r1",
+    **extra: Any,
+) -> dict[str, Any]:
+    """An AG-UI run input on a session: the history the client holds, then a new user message."""
     return {
-        "threadId": "thread",
-        "runId": "run",
-        "messages": messages,
+        "threadId": session,
+        "runId": run,
+        "messages": [
+            *(history or []),
+            {"id": f"u-{run}", "role": "user", "content": text},
+        ],
         "state": {},
         "tools": [],
         "context": [],
@@ -41,11 +54,7 @@ def run_input(*texts: str, **extra: Any) -> dict[str, Any]:
 def client_for(tmp_path: Path) -> Iterator[Any]:
     clients: list[TestClient] = []
 
-    def make(
-        talk: Model,
-        build: Model,
-        output: Literal["tool", "native", "express"] = "tool",
-    ) -> TestClient:
+    def make(talk: Model, build: Model, output: Output = "tool") -> TestClient:
         client = TestClient(create_app(talk, build, output, tmp_path / "s.db"))
         client.__enter__()
         clients.append(client)
@@ -56,14 +65,30 @@ def client_for(tmp_path: Path) -> Iterator[Any]:
         client.__exit__(None, None, None)
 
 
+def new_session(client: TestClient) -> str:
+    return client.post("/api/sessions").json()["id"]
+
+
+def store_of(client: TestClient) -> Sessions:
+    app = client.app
+    assert isinstance(app, Starlette)
+    return app.state.sessions
+
+
 def events(client: TestClient, body: dict[str, Any]) -> list[dict[str, Any]]:
-    response = client.post("/agent", json=body, headers={"accept": "text/event-stream"})
-    assert response.status_code == 200
+    response = client.post(
+        "/v1/chat/stream", json=body, headers={"accept": "text/event-stream"}
+    )
+    assert response.status_code == 200, response.text
     return [
         json.loads(line.removeprefix("data: "))
         for line in response.text.splitlines()
         if line.startswith("data: ")
     ]
+
+
+def snapshots(got: list[dict[str, Any]]) -> list[Any]:
+    return [e["snapshot"] for e in got if e["type"] == "STATE_SNAPSHOT"]
 
 
 def user_prompts(messages: list[ModelMessage]) -> list[str]:
@@ -76,78 +101,160 @@ def user_prompts(messages: list[ModelMessage]) -> list[str]:
     ]
 
 
+def test_a_turn_is_committed_before_the_run_finishes(
+    client_for: Any, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, _ = chat_replying(["A todo list."], "Here is your todo list.")
+    build, _ = builder_replying("tool", EXAMPLE)
+    client = client_for(talk, build)
+    session = new_session(client)
+
+    got = events(client, run_input(session, "A todo list."))
+
+    types = [e["type"] for e in got]
+    assert snapshots(got) == [{"app": EXAMPLE}, {"app": EXAMPLE}]
+    assert types[-2:] == ["STATE_SNAPSHOT", "RUN_FINISHED"]
+    stored = client.get(f"/api/sessions/{session}").json()
+    assert stored["state"] == {"app": EXAMPLE}
+    assert stored["runs"] == ["r1"]
+    assert stored["in_flight_run_id"] is None
+    assert stored["title"] == "A todo list."
+    roles = [m["role"] for m in stored["messages"]]
+    assert roles == ["user", "assistant", "tool", "assistant"]
+    assert stored["messages"][0]["id"] == "u-r1"
+    assert stored["messages"][-1]["content"] == "Here is your todo list."
+
+
 def test_a_built_app_arrives_before_the_reply_about_it(
     client_for: Any, chat_replying: Any, builder_replying: Any
 ) -> None:
     talk, _ = chat_replying(["A todo list."], "Here is your todo list.")
     build, _ = builder_replying("tool", EXAMPLE)
+    client = client_for(talk, build)
 
-    got = events(client_for(talk, build), run_input("A todo list."))
+    got = events(client, run_input(new_session(client), "A todo list."))
 
     types = [e["type"] for e in got]
-    assert [e["snapshot"] for e in got if e["type"] == "STATE_SNAPSHOT"] == [
-        {"app": EXAMPLE}
-    ]
-    reply = [e for e in got if e["type"] == "TEXT_MESSAGE_CONTENT"]
-    assert reply[-1]["delta"] == "Here is your todo list."
     assert types.index("STATE_SNAPSHOT") < types.index("TEXT_MESSAGE_CONTENT")
-    assert types[-1] == "RUN_FINISHED"
 
 
 def test_builds_in_one_response_send_their_apps_in_order(
     client_for: Any, chat_replying: Any, builder_replying: Any
 ) -> None:
-    talk, _ = chat_replying(["A todo list.", "A draft todo list."], "Done.")
-    build, _ = builder_replying("tool", EXAMPLE, COUNTER_APP)
+    talk, _ = chat_replying(["A todo list.", "A drafted todo list."], "Done.")
+    build, _ = builder_replying("tool", EXAMPLE, DRAFTED)
+    client = client_for(talk, build)
 
-    got = events(client_for(talk, build), run_input("Two apps."))
+    got = events(client, run_input(new_session(client), "Two apps."))
 
-    assert [e["snapshot"] for e in got if e["type"] == "STATE_SNAPSHOT"] == [
-        {"app": EXAMPLE},
-        {"app": COUNTER_APP},
-    ]
+    assert snapshots(got) == [{"app": EXAMPLE}, {"app": DRAFTED}, {"app": DRAFTED}]
 
 
-def test_the_chat_sees_the_conversation(
+def test_a_later_turn_takes_the_history_and_state_from_the_store(
     client_for: Any, chat_replying: Any, builder_replying: Any
 ) -> None:
-    talk, said = chat_replying("What should it count?")
-    build, _ = builder_replying("tool")
-
-    events(client_for(talk, build), run_input("A counter.", "Sheep."))
-
-    assert user_prompts(said[0]) == ["A counter.", "Sheep."]
-
-
-def test_the_clients_state_and_tools_stay_out_of_the_run(
-    client_for: Any, chat_replying: Any, builder_replying: Any
-) -> None:
-    talk, _ = chat_replying(["A todo list."], "Done.")
+    talk, said = chat_replying(["A todo list."], "Built.", "It keeps a list.")
     build, _ = builder_replying("tool", EXAMPLE)
-    tool = {"name": "confirm", "description": "Ask the user.", "parameters": {}}
-    body = run_input(
-        "A todo list.", state={"app": COUNTER_APP, "other": 1}, tools=[tool]
+    client = client_for(talk, build)
+    session = new_session(client)
+    events(client, run_input(session, "A todo list."))
+    stored = client.get(f"/api/sessions/{session}").json()["messages"]
+    forged = [{**m, "content": "forged"} if m["role"] == "user" else m for m in stored]
+
+    got = events(
+        client,
+        run_input(session, "What does it do?", forged, "r2", state={"app": DRAFTED}),
     )
 
-    got = events(client_for(talk, build), body)
-
-    assert [e["snapshot"] for e in got if e["type"] == "STATE_SNAPSHOT"] == [
-        {"app": EXAMPLE}
-    ]
+    assert user_prompts(said[2]) == ["A todo list.", "What does it do?"]
+    assert snapshots(got) == [{"app": EXAMPLE}]
+    assert client.get(f"/api/sessions/{session}").json()["runs"] == ["r1", "r2"]
 
 
-def test_a_run_not_ending_in_a_user_message_is_refused(
+def test_a_failed_run_stores_nothing_and_releases_the_session(
+    client_for: Any, builder_replying: Any
+) -> None:
+    async def broken(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str]:
+        raise RuntimeError("the model server went away")
+        yield ""
+
+    build, _ = builder_replying("tool")
+    client = client_for(FunctionModel(stream_function=broken), build)
+    session = new_session(client)
+
+    got = events(client, run_input(session, "A todo list."))
+
+    assert got[-1]["type"] == "RUN_ERROR"
+    stored = client.get(f"/api/sessions/{session}").json()
+    assert stored["messages"] == []
+    assert stored["runs"] == []
+    assert stored["in_flight_run_id"] is None
+
+
+def test_a_held_session_refuses_a_run(
     client_for: Any, chat_replying: Any, builder_replying: Any
 ) -> None:
     talk, said = chat_replying()
     build, _ = builder_replying("tool")
-    body = run_input("A counter.")
-    body["messages"].append({"id": "a", "role": "assistant", "content": "Hi."})
+    client = client_for(talk, build)
+    session = new_session(client)
+    store_of(client).admit(session, "other")
 
-    response = client_for(talk, build).post("/agent", json=body)
+    response = client.post("/v1/chat/stream", json=run_input(session, "Hi."))
+
+    assert response.status_code == 409
+    assert said == []
+    assert store_of(client).in_flight(session) == "other"
+
+
+def repeated_run(body: dict[str, Any], stored: list[Any]) -> dict[str, Any]:
+    again = {"id": "u-again", "role": "user", "content": "Again."}
+    return {**body, "messages": [*stored, again]}
+
+
+def two_new_messages(body: dict[str, Any], stored: list[Any]) -> dict[str, Any]:
+    extra = {"id": "x", "role": "user", "content": "a"}
+    return {**body, "runId": "r2", "messages": [*stored, extra, *body["messages"]]}
+
+
+def not_the_users(body: dict[str, Any], stored: list[Any]) -> dict[str, Any]:
+    extra = {"id": "x", "role": "assistant", "content": "a"}
+    return {**body, "runId": "r2", "messages": [*stored, extra]}
+
+
+@pytest.mark.parametrize("change", [repeated_run, two_new_messages, not_the_users])
+def test_a_run_needs_one_new_user_message_under_a_new_run_id(
+    client_for: Any, chat_replying: Any, builder_replying: Any, change: Any
+) -> None:
+    talk, said = chat_replying("Hello.")
+    build, _ = builder_replying("tool")
+    client = client_for(talk, build)
+    session = new_session(client)
+    events(client, run_input(session, "Hi."))
+    stored = client.get(f"/api/sessions/{session}").json()["messages"]
+
+    response = client.post(
+        "/v1/chat/stream", json=change(run_input(session, "Again."), stored)
+    )
 
     assert response.status_code == 400
-    assert said == []
+    assert len(said) == 1
+    assert store_of(client).in_flight(session) is None
+
+
+def test_a_run_on_an_unknown_session_is_refused(
+    client_for: Any, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, _ = chat_replying()
+    build, _ = builder_replying("tool")
+    client = client_for(talk, build)
+
+    response = client.post("/v1/chat/stream", json=run_input("nope", "Hi."))
+
+    assert response.status_code == 404
+    assert store_of(client).in_flight("nope") is None
 
 
 @pytest.mark.parametrize("body", ["not json", "{}"])
@@ -158,11 +265,130 @@ def test_a_malformed_run_is_refused(
     build, _ = builder_replying("tool")
 
     response = client_for(talk, build).post(
-        "/agent", content=body, headers={"content-type": "application/json"}
+        "/v1/chat/stream", content=body, headers={"content-type": "application/json"}
     )
 
     assert response.status_code == 422
     assert said == []
+
+
+@pytest.fixture
+async def store(tmp_path: Path) -> AsyncIterator[Sessions]:
+    sessions = Sessions(tmp_path / "s.db")
+    yield sessions
+    await sessions.aclose()
+
+
+def held_chat(gate: asyncio.Event) -> FunctionModel:
+    """A chat model that finishes its reply only once `gate` is set."""
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        yield "Thinking"
+        await gate.wait()
+        yield " done."
+
+    return FunctionModel(stream_function=stream)
+
+
+def body_for(session: str, **change: Any) -> RunAgentInput:
+    return RunAgentInput.model_validate({**run_input(session, "Hi."), **change})
+
+
+async def test_a_run_cancelled_before_it_completes_stores_nothing(
+    pool: AsyncMonty, store: Sessions, builder_replying: Any
+) -> None:
+    session = (await store.create())["id"]
+    build, _ = builder_replying("tool")
+    deps = ChatDeps(pool=pool, builder=builder(build))
+    talk = chat_agent(held_chat(asyncio.Event()))
+    _, turn = await start_turn(store, talk, deps, body_for(session), None)
+
+    async for event in turn:
+        if event.type == "TEXT_MESSAGE_CONTENT":
+            break
+    await turn.aclose()
+
+    stored = await store.get(session)
+    assert stored["messages"] == []
+    assert stored["runs"] == []
+    assert store.in_flight(session) is None
+
+
+async def test_leaving_during_the_commit_does_not_undo_it(
+    pool: AsyncMonty, tmp_path: Path, chat_replying: Any, builder_replying: Any
+) -> None:
+    landing = asyncio.Event()
+
+    class SlowStore(Sessions):
+        async def commit_turn(
+            self,
+            session_id: str,
+            run_id: str,
+            user_message: dict[str, Any],
+            new_messages: list[dict[str, Any]],
+            state: dict[str, Any],
+        ) -> None:
+            await landing.wait()
+            await super().commit_turn(
+                session_id, run_id, user_message, new_messages, state
+            )
+
+    slow = SlowStore(tmp_path / "slow.db")
+    session = (await slow.create())["id"]
+    talk, _ = chat_replying("Hello.")
+    build, _ = builder_replying("tool")
+    deps = ChatDeps(pool=pool, builder=builder(build))
+    _, turn = await start_turn(slow, chat_agent(talk), deps, body_for(session), None)
+
+    async def consume() -> None:
+        async for _ in turn:
+            pass
+
+    consumer = asyncio.create_task(consume())
+    while not slow.committing(session, "r1"):
+        await asyncio.sleep(0.01)
+    consumer.cancel()
+    assert slow.in_flight(session) == "r1"
+    landing.set()
+    while slow.in_flight(session) is not None:
+        await asyncio.sleep(0.01)
+
+    assert (await slow.get(session))["runs"] == ["r1"]
+    await slow.aclose()
+
+
+async def test_a_turn_never_streamed_releases_the_session(
+    pool: AsyncMonty, store: Sessions, chat_replying: Any, builder_replying: Any
+) -> None:
+    session = (await store.create())["id"]
+    talk, _ = chat_replying("Hello.")
+    build, _ = builder_replying("tool")
+    deps = ChatDeps(pool=pool, builder=builder(build))
+    _, turn = await start_turn(store, chat_agent(talk), deps, body_for(session), None)
+    assert store.in_flight(session) == "r1"
+
+    del turn
+    gc.collect()
+
+    assert store.in_flight(session) is None
+
+
+async def test_a_refused_turn_releases_the_session(
+    pool: AsyncMonty, store: Sessions, chat_replying: Any, builder_replying: Any
+) -> None:
+    session = (await store.create())["id"]
+    talk, _ = chat_replying()
+    build, _ = builder_replying("tool")
+    deps = ChatDeps(pool=pool, builder=builder(build))
+
+    with pytest.raises(HTTPException):
+        await start_turn(
+            store, chat_agent(talk), deps, body_for(session, messages=[]), None
+        )
+
+    assert store.in_flight(session) is None
 
 
 def test_the_server_serves_the_sessions(
@@ -193,10 +419,11 @@ async def test_qwen_builds_a_valid_counter_through_the_chat(
     config = load_config(ROOT / "haiku.love.yaml").models["qwen"]
     qwen = chat_model(config)
     client = client_for(qwen, qwen, config.output)
+    session = new_session(client)
 
-    got = events(client, run_input("A counter with buttons to add and subtract one."))
+    got = events(
+        client, run_input(session, "A counter with buttons to add and subtract one.")
+    )
 
-    snapshots = [e for e in got if e["type"] == "STATE_SNAPSHOT"]
-    assert len(snapshots) == 1
-    app = App.model_validate(snapshots[0]["snapshot"]["app"])
+    app = App.model_validate(snapshots(got)[-1]["app"])
     assert await validation_errors(pool, app) == []

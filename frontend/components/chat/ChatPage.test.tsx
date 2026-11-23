@@ -1,0 +1,556 @@
+// @vitest-environment jsdom
+
+import { pathToFileURL } from "node:url";
+import {
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { listApps } from "@/lib/apps";
+import { built, FakeBackend, said } from "@/test/backend";
+import { ChatPage } from "./ChatPage";
+
+// Tests run from frontend/.
+const APPS = listApps(pathToFileURL(`${process.cwd()}/../`));
+
+function reference(name: string) {
+	const found = APPS.find((a) => a.group === "eval" && a.name === name);
+	if (found === undefined) throw new Error(`no reference app ${name}`);
+	return found.app;
+}
+
+const COUNTER = reference("counter");
+const GREETING = reference("greeting");
+const WAIT = { ms: 20, attempts: 5 };
+
+let backend: FakeBackend;
+
+beforeEach(async () => {
+	sessionStorage.clear();
+	localStorage.clear();
+	backend = new FakeBackend();
+	await backend.start();
+});
+
+afterEach(async () => {
+	cleanup();
+	await backend.stop();
+});
+
+function gate(): { promise: Promise<void>; open: () => void } {
+	let open = () => {};
+	const promise = new Promise<void>((resolve) => {
+		open = resolve;
+	});
+	return { promise, open };
+}
+
+function page() {
+	return render(<ChatPage base={backend.url} wait={WAIT} />);
+}
+
+async function ready() {
+	await screen.findByRole("textbox", { name: "Message" });
+	await waitFor(() =>
+		expect(screen.queryByText("Starting the sandbox…")).toBeNull(),
+	);
+}
+
+function box(): HTMLTextAreaElement {
+	return screen.getByRole("textbox", { name: "Message" });
+}
+
+function type(text: string) {
+	fireEvent.change(box(), { target: { value: text } });
+}
+
+function send(text: string) {
+	type(text);
+	fireEvent.keyDown(box(), { key: "Enter" });
+}
+
+function loadDraftKey(id: string) {
+	return sessionStorage.getItem(`haiku.love.draft.${id}`);
+}
+
+function state() {
+	return JSON.parse(screen.getByTestId("state").textContent ?? "");
+}
+
+function buildRun(app: unknown, reply: string, extra: object = {}) {
+	const build = built("b1", "A counter.", app);
+	const answer = said("m1", reply);
+	return {
+		before: [...build.events, ...answer.events],
+		commit: {
+			messages: [...build.messages, answer.message],
+			state: { app },
+		},
+		...extra,
+	};
+}
+
+describe("ChatPage", () => {
+	test("renders a reply as Markdown and keeps the turn", async () => {
+		const session = backend.add();
+		const answer = said("m1", "A **counter**, then.");
+		backend.runs.push({
+			before: answer.events,
+			commit: { messages: [answer.message], state: {} },
+		});
+		page();
+		await ready();
+
+		send("A counter.");
+
+		expect((await screen.findByText("counter")).tagName).toBe("STRONG");
+		expect(screen.getByText("A counter.")).toBeTruthy();
+		await waitFor(() => expect(session.runs).toHaveLength(1));
+		expect(backend.bodies[0].threadId).toBe(session.id);
+	});
+
+	test("opens a built app while the reply is still running", async () => {
+		backend.add();
+		const held = gate();
+		const build = built("b1", "A counter.", COUNTER);
+		backend.runs.push({
+			before: build.events,
+			gate: held.promise,
+			commit: { messages: build.messages, state: { app: COUNTER } },
+		});
+		page();
+		await ready();
+
+		send("A counter.");
+
+		await screen.findByRole("button", { name: "+" });
+		expect(screen.getByLabelText("Stop")).toBeTruthy();
+		expect(screen.getByText("Built the app")).toBeTruthy();
+		held.open();
+		await screen.findByLabelText("Send");
+	});
+
+	test("keeps the count of an app pressed before its committed snapshot", async () => {
+		backend.add();
+		const held = gate();
+		backend.runs.push(buildRun(COUNTER, "Here it is.", { gate: held.promise }));
+		page();
+		await ready();
+		send("A counter.");
+		fireEvent.click(await screen.findByRole("button", { name: "+" }));
+		await waitFor(() => expect(state()).toEqual({ count: 1 }));
+
+		held.open();
+		await screen.findByLabelText("Send");
+
+		expect(state()).toEqual({ count: 1 });
+	});
+
+	test("gives a stopped message back when the run was not stored", async () => {
+		const session = backend.add();
+		backend.runs.push({
+			before: said("m1", "Thinking").events,
+			gate: gate().promise,
+		});
+		page();
+		await ready();
+		send("A counter.");
+		await screen.findByText("Thinking");
+
+		fireEvent.click(screen.getByLabelText("Stop"));
+
+		await screen.findByText(/The reply was stopped\. Your message is back/);
+		expect(box().value).toBe("A counter.");
+		expect(screen.queryByText("Thinking")).toBeNull();
+		expect(session.runs).toEqual([]);
+	});
+
+	test("gives a failed message back with the failure", async () => {
+		backend.add();
+		backend.runs.push({
+			before: [{ type: "RUN_ERROR", message: "the model went away" }],
+			finish: false,
+		});
+		page();
+		await ready();
+
+		send("A counter.");
+
+		await screen.findByText(/The reply failed: the model went away/);
+		expect(box().value).toBe("A counter.");
+	});
+
+	test("keeps a stored run whose stream dropped, without giving it back", async () => {
+		backend.add();
+		backend.runs.push(buildRun(COUNTER, "Here it is.", { finish: false }));
+		page();
+		await ready();
+
+		send("A counter.");
+
+		await screen.findByText(/The connection dropped, but the reply was saved/);
+		expect(box().value).toBe("");
+		expect(screen.getByText("Here it is.")).toBeTruthy();
+		await screen.findByRole("button", { name: "+" });
+	});
+
+	test("says a run still held when the wait runs out is pending", async () => {
+		backend.add();
+		backend.runs.push({
+			before: said("m1", "Thinking").events,
+			finish: false,
+			held: true,
+		});
+		page();
+		await ready();
+
+		send("A counter.");
+
+		await screen.findByText(/still being saved/);
+		expect(screen.getByLabelText("Send")).toHaveProperty("disabled", true);
+		send("Another.");
+		expect(backend.bodies).toHaveLength(1);
+	});
+
+	test("lets a reload's check of a pending run go when the page closes", async () => {
+		const session = backend.add({ in_flight_run_id: "lost" });
+		sessionStorage.setItem(
+			`haiku.love.pending.${session.id}`,
+			JSON.stringify({ runId: "lost", text: "A counter." }),
+		);
+		const { unmount } = render(
+			<ChatPage base={backend.url} wait={{ ms: 20, attempts: 50 }} />,
+		);
+		await ready();
+
+		unmount();
+		session.in_flight_run_id = null;
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		expect(loadDraftKey(session.id)).toBeNull();
+	});
+
+	test("lets a failed check go when the page closes", async () => {
+		const session = backend.add({ in_flight_run_id: "lost" });
+		sessionStorage.setItem(
+			`haiku.love.pending.${session.id}`,
+			JSON.stringify({ runId: "lost", text: "A counter." }),
+		);
+		const { unmount } = render(
+			<ChatPage base={backend.url} wait={{ ms: 20, attempts: 50 }} />,
+		);
+		await ready();
+
+		unmount();
+		backend.failNextGet = 503;
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		expect(loadDraftKey(session.id)).toBeNull();
+	});
+
+	test("lets a load go when the page closes first", async () => {
+		backend.add();
+		page().unmount();
+		backend.failNextGet = 503;
+		page().unmount();
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		expect(document.body.textContent).toBe("");
+	});
+
+	test("lets a chosen session's load go when the page closes first", async () => {
+		const user = userEvent.setup();
+		const slow = backend.add({ title: "Slow", updated_at: "2026-01-01" });
+		const counter = backend.add({ title: "Counter", updated_at: "2026-02-01" });
+		const { promise, open } = gate();
+		backend.readGates.set(slow.id, promise);
+		const { unmount } = page();
+		await screen.findByRole("button", { name: /Counter/ });
+		await user.click(screen.getByRole("button", { name: /Counter/ }));
+		await user.click(await screen.findByRole("menuitem", { name: "Slow" }));
+
+		unmount();
+		open();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(localStorage.getItem("haiku.love.activeSession")).toBe(counter.id);
+	});
+
+	test("reconciles a run a reload left pending", async () => {
+		const session = backend.add();
+		sessionStorage.setItem(
+			`haiku.love.pending.${session.id}`,
+			JSON.stringify({ runId: "lost", text: "A counter." }),
+		);
+		page();
+		await ready();
+
+		await screen.findByText(/The reply was stopped\. Your message is back/);
+		expect(box().value).toBe("A counter.");
+	});
+
+	test("clears the app when its run fails after building it", async () => {
+		backend.add();
+		const build = built("b1", "A counter.", COUNTER);
+		backend.runs.push({
+			before: [...build.events, { type: "RUN_ERROR", message: "lost" }],
+			finish: false,
+		});
+		page();
+		await ready();
+
+		send("A counter.");
+
+		await screen.findByText(/The reply failed: lost/);
+		await waitFor(() => expect(screen.queryByTestId("surface")).toBeNull());
+	});
+
+	test("puts back the earlier app when a later run is undone", async () => {
+		backend.add();
+		backend.runs.push(buildRun(COUNTER, "Here it is."));
+		const build = built("b2", "A greeting.", GREETING);
+		backend.runs.push({ before: build.events, gate: gate().promise });
+		page();
+		await ready();
+		send("A counter.");
+		fireEvent.click(await screen.findByRole("button", { name: "+" }));
+		await screen.findByLabelText("Send");
+
+		send("A greeting.");
+		await waitFor(() => expect(state()).toEqual({ name: "", greeting: "" }));
+		fireEvent.click(screen.getByLabelText("Stop"));
+
+		await screen.findByRole("button", { name: "+" });
+		expect(state()).toEqual({ count: 0 });
+	});
+
+	test("opens the remembered session, with its app", async () => {
+		backend.add({ updated_at: "2026-02-01" });
+		const remembered = backend.add({ state: { app: COUNTER } });
+		localStorage.setItem("haiku.love.activeSession", remembered.id);
+
+		page();
+
+		await screen.findByRole("button", { name: "+" });
+	});
+
+	test("starts a session when there is none", async () => {
+		page();
+		await ready();
+
+		expect(backend.sessions.size).toBe(1);
+	});
+
+	test("says why the sessions could not be loaded", async () => {
+		backend.add();
+		backend.failNextGet = 503;
+
+		page();
+
+		await screen.findByText(/could not be loaded: the store is away/);
+	});
+
+	test("says when a finished run's session could not be reloaded", async () => {
+		backend.add();
+		backend.runs.push(buildRun(COUNTER, "Here it is."));
+		page();
+		await ready();
+
+		backend.failNextGet = 503;
+		send("A counter.");
+
+		await screen.findByText(/could not be reloaded: the store is away/);
+	});
+
+	test("says when a dropped run could not be checked", async () => {
+		backend.add();
+		backend.runs.push({ before: said("m1", "Thinking").events, finish: false });
+		page();
+		await ready();
+
+		backend.failNextGet = 503;
+		send("A counter.");
+
+		await screen.findByText(/not known yet: the store is away/);
+	});
+
+	test("sends on Enter, breaks a line on Shift+Enter, and keeps the draft", async () => {
+		backend.add();
+		const first = page();
+		await ready();
+		type("A counter");
+
+		fireEvent.keyDown(box(), { key: "Enter", shiftKey: true });
+		expect(backend.bodies).toEqual([]);
+		fireEvent.keyDown(box(), { key: "a" });
+		first.unmount();
+		page();
+		await ready();
+
+		expect(box().value).toBe("A counter");
+		fireEvent.click(screen.getByLabelText("Send"));
+		await waitFor(() => expect(backend.bodies).toHaveLength(1));
+	});
+
+	test("switches to an empty session and clears the app", async () => {
+		const user = userEvent.setup();
+		const other = backend.add({ title: "Empty", updated_at: "2026-01-01" });
+		backend.add({
+			title: "Counter",
+			state: { app: COUNTER },
+			updated_at: "2026-02-01",
+		});
+		page();
+		await screen.findByRole("button", { name: "+" });
+
+		await user.click(screen.getByRole("button", { name: /Counter/ }));
+		await user.click(await screen.findByRole("menuitem", { name: "Empty" }));
+
+		await screen.findByRole("button", { name: /Empty/ });
+		await waitFor(() => expect(screen.queryByTestId("surface")).toBeNull());
+		expect(localStorage.getItem("haiku.love.activeSession")).toBe(other.id);
+	});
+
+	test("keeps the last chosen session when an earlier choice loads after it", async () => {
+		const user = userEvent.setup();
+		const slow = backend.add({ title: "Slow", updated_at: "2026-01-01" });
+		const quick = backend.add({ title: "Quick", updated_at: "2026-01-02" });
+		backend.add({ title: "Counter", updated_at: "2026-02-01" });
+		const { promise, open } = gate();
+		backend.readGates.set(slow.id, promise);
+		page();
+		await screen.findByRole("button", { name: /Counter/ });
+
+		await user.click(screen.getByRole("button", { name: /Counter/ }));
+		await user.click(await screen.findByRole("menuitem", { name: "Slow" }));
+		await user.click(screen.getByRole("button", { name: /Counter/ }));
+		await user.click(await screen.findByRole("menuitem", { name: "Quick" }));
+		await screen.findByRole("button", { name: /Quick/ });
+		open();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+
+		expect(screen.getByRole("button", { name: /Quick/ })).toBeTruthy();
+		expect(localStorage.getItem("haiku.love.activeSession")).toBe(quick.id);
+	});
+
+	test("starts, renames, downloads from and deletes sessions", async () => {
+		const user = userEvent.setup();
+		const first = backend.add({ title: "Counter", state: { app: COUNTER } });
+		page();
+		await screen.findByRole("button", { name: "+" });
+		const menu = () =>
+			screen.getByRole("button", { name: /^(Counter|Groceries|New session)/ });
+
+		await user.click(menu());
+		const download = await screen.findByRole("menuitem", { name: /Download/ });
+		expect(download.getAttribute("href")).toBe(
+			`${backend.url}/api/sessions/${first.id}/app`,
+		);
+		await user.click(screen.getByRole("menuitem", { name: /Rename/ }));
+		const title = await screen.findByRole("textbox", { name: "Session title" });
+		await user.clear(title);
+		await user.type(title, "Groceries");
+		await user.click(screen.getByRole("button", { name: "Save" }));
+		await screen.findByRole("button", { name: /Groceries/ });
+		expect(first.title).toBe("Groceries");
+
+		await user.click(menu());
+		await user.click(await screen.findByRole("menuitem", { name: /Delete/ }));
+		let dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Keep it" }));
+		expect(backend.sessions.has(first.id)).toBe(true);
+		await user.click(menu());
+		await user.click(await screen.findByRole("menuitem", { name: /Delete/ }));
+		dialog = await screen.findByRole("dialog");
+		await user.click(
+			within(dialog).getByRole("button", { name: "Delete the session" }),
+		);
+
+		await waitFor(() => expect(backend.sessions.has(first.id)).toBe(false));
+		await screen.findByRole("button", { name: /New session/ });
+		expect(backend.sessions.size).toBe(1);
+
+		await user.click(menu());
+		// The action comes before the list, which holds a session of the same title.
+		const [start] = await screen.findAllByRole("menuitem", {
+			name: /New session/,
+		});
+		await user.click(start);
+		await waitFor(() => expect(backend.sessions.size).toBe(2));
+		expect(screen.queryByRole("menuitem", { name: /Download/ })).toBeNull();
+	});
+
+	test("deleting a session opens the next one", async () => {
+		const user = userEvent.setup();
+		backend.add({ title: "Older", updated_at: "2026-01-01" });
+		const newer = backend.add({ title: "Newer", updated_at: "2026-02-01" });
+		page();
+		await screen.findByRole("button", { name: /Newer/ });
+
+		await user.click(screen.getByRole("button", { name: /Newer/ }));
+		await user.click(await screen.findByRole("menuitem", { name: /Delete/ }));
+		await user.click(
+			within(await screen.findByRole("dialog")).getByRole("button", {
+				name: "Delete the session",
+			}),
+		);
+
+		await screen.findByRole("button", { name: /Older/ });
+		expect(backend.sessions.has(newer.id)).toBe(false);
+	});
+
+	test("closes the rename dialog on Escape and keeps an empty title out", async () => {
+		const user = userEvent.setup();
+		const session = backend.add({ title: "Counter" });
+		page();
+		await screen.findByRole("button", { name: /Counter/ });
+
+		await user.click(screen.getByRole("button", { name: /Counter/ }));
+		await user.click(await screen.findByRole("menuitem", { name: /Rename/ }));
+		const title = await screen.findByRole("textbox", { name: "Session title" });
+		await user.clear(title);
+		await user.type(title, "{Enter}");
+		expect(screen.getByRole("dialog")).toBeTruthy();
+		await user.keyboard("{Escape}");
+
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(session.title).toBe("Counter");
+	});
+
+	test("shows a delete that failed", async () => {
+		const user = userEvent.setup();
+		const session = backend.add({ title: "Counter" });
+		page();
+		await screen.findByRole("button", { name: /Counter/ });
+		backend.sessions.delete(session.id);
+
+		await user.click(screen.getByRole("button", { name: /Counter/ }));
+		await user.click(await screen.findByRole("menuitem", { name: /Delete/ }));
+		await user.click(
+			within(await screen.findByRole("dialog")).getByRole("button", {
+				name: "Delete the session",
+			}),
+		);
+
+		await screen.findByText(`no session ${session.id}`);
+	});
+
+	test("shows a menu action that failed", async () => {
+		const user = userEvent.setup();
+		const session = backend.add({ title: "Counter" });
+		page();
+		await screen.findByRole("button", { name: /Counter/ });
+		backend.sessions.delete(session.id);
+
+		await user.click(screen.getByRole("button", { name: /Counter/ }));
+		await user.click(await screen.findByRole("menuitem", { name: /Rename/ }));
+		await user.click(await screen.findByRole("button", { name: "Save" }));
+
+		await screen.findByText(`no session ${session.id}`);
+	});
+});

@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import uuid
+import weakref
 from collections.abc import Awaitable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -107,6 +108,13 @@ class Sessions:
         """Release a run that will not commit. A run whose commit has started keeps its hold."""
         if (session_id, run_id) not in self._committing:
             self.release(session_id, run_id)
+
+    def tie(self, session_id: str, run_id: str, guard: object) -> None:
+        """Abandon the run when `guard` is collected, which covers a response whose body never streamed."""
+        weakref.finalize(guard, self.abandon, session_id, run_id)
+
+    def committing(self, session_id: str, run_id: str) -> bool:
+        return (session_id, run_id) in self._committing
 
     def start_commit(
         self, session_id: str, run_id: str, write: Awaitable[None]

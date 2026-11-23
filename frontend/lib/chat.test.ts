@@ -1,0 +1,145 @@
+import type { Message } from "@ag-ui/client";
+import { describe, expect, test } from "vitest";
+import {
+	activitySummary,
+	callDescription,
+	giveBack,
+	runTurn,
+	type Step,
+	segments,
+	type TurnAgent,
+	textOf,
+	toolResults,
+} from "./chat";
+
+const call = (id: string, args = '{"description": "A counter."}') => ({
+	id,
+	type: "function" as const,
+	function: { name: "build_app", arguments: args },
+});
+
+const CONVERSATION: Message[] = [
+	{ id: "u1", role: "user", content: "A counter." },
+	{ id: "r1", role: "reasoning", content: "Thinking." },
+	{ id: "a1", role: "assistant", toolCalls: [call("c1")] },
+	{ id: "t1", role: "tool", toolCallId: "c1", content: "Built the app." },
+	{ id: "a2", role: "assistant", content: "Here it is." },
+	{ id: "u2", role: "user", content: [{ type: "text", text: "Thanks." }] },
+];
+
+describe("segments", () => {
+	test("folds each stretch of reasoning and calls into one activity", () => {
+		const parts = segments(CONVERSATION);
+
+		expect(parts.map((p) => p.kind)).toEqual([
+			"message",
+			"activity",
+			"message",
+			"message",
+		]);
+		expect(parts[1]).toMatchObject({
+			key: "r1",
+			steps: [{ kind: "reasoning", content: "Thinking." }, { kind: "call" }],
+		});
+	});
+
+	test("reads each call's result and each message's text", () => {
+		expect(toolResults(CONVERSATION).get("c1")).toBe("Built the app.");
+		expect(textOf(CONVERSATION[5])).toBe("");
+	});
+});
+
+describe("activitySummary", () => {
+	const reasoning: Step = { kind: "reasoning", id: "r", content: "" };
+	const build: Step = { kind: "call", call: call("c1") };
+
+	test.each([
+		[[reasoning], "Reasoning"],
+		[[reasoning, build], "Built the app"],
+		[[build, build], "2 builds"],
+	])("summarises %#", (steps, summary) => {
+		expect(activitySummary(steps as Step[])).toBe(summary);
+	});
+});
+
+describe("callDescription", () => {
+	test("is the description the call asked for", () => {
+		expect(callDescription(call("c1"))).toBe("A counter.");
+	});
+
+	test("is the raw arguments while they still stream", () => {
+		expect(callDescription(call("c1", '{"descr'))).toBe('{"descr');
+	});
+});
+
+test("gives a message back ahead of the draft", () => {
+	expect(giveBack("And blue.", "A counter.")).toBe("A counter.\n\nAnd blue.");
+	expect(giveBack("  ", "A counter.")).toBe("A counter.");
+});
+
+function agent(run: TurnAgent["runAgent"]): TurnAgent & { log: Message[][] } {
+	const self = {
+		messages: [] as Message[],
+		state: { app: 1 } as unknown,
+		log: [] as Message[][],
+		addMessage(message: Message) {
+			self.messages = [...self.messages, message];
+			self.state = { app: 2 };
+		},
+		setMessages(messages: Message[]) {
+			self.messages = messages;
+			self.log.push(messages);
+		},
+		setState(state: Record<string, unknown>) {
+			self.state = state;
+		},
+		runAgent: run,
+	};
+	return self;
+}
+
+describe("runTurn", () => {
+	test("keeps a finished run", async () => {
+		const a = agent(async (_, s) => s.onRunFinishedEvent());
+
+		expect(await runTurn(a, "Hi.", "r1")).toEqual({ finished: true });
+		expect(a.messages).toHaveLength(1);
+	});
+
+	test("undoes a run that failed", async () => {
+		const a = agent(async (_, s) =>
+			s.onRunErrorEvent({ event: { message: "lost" } }),
+		);
+
+		expect(await runTurn(a, "Hi.", "r1")).toEqual({
+			finished: false,
+			failure: "lost",
+		});
+		expect(a.messages).toEqual([]);
+		expect(a.state).toEqual({ app: 1 });
+	});
+
+	test("undoes a stopped run without a failure", async () => {
+		const a = agent(async (_, s) =>
+			s.onRunErrorEvent({ event: { message: "aborted", code: "abort" } }),
+		);
+
+		expect(await runTurn(a, "Hi.", "r1")).toEqual({
+			finished: false,
+			failure: null,
+		});
+	});
+
+	test("undoes a run whose request failed", async () => {
+		const a = agent(async () => {
+			throw new Error("HTTP 500");
+		});
+		a.state = undefined;
+
+		expect(await runTurn(a, "Hi.", "r1")).toEqual({
+			finished: false,
+			failure: "HTTP 500",
+		});
+		expect(a.state).toEqual({});
+	});
+});

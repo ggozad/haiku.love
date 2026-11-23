@@ -8,9 +8,6 @@ COPY evals/cases.yaml /app/evals/cases.yaml
 COPY evals/reference /app/evals/reference
 COPY tests/apps /app/tests/apps
 COPY frontend ./
-# Next fixes the /api/agent rewrite when it builds.
-ARG HAIKU_LOVE_AGENT_URL
-ENV HAIKU_LOVE_AGENT_URL=$HAIKU_LOVE_AGENT_URL
 RUN pnpm run build
 EXPOSE 3000
 CMD ["pnpm", "start"]

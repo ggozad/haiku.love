@@ -4,20 +4,25 @@ services:
       context: .
     environment:
       HAIKU_LOVE_MODEL: ${HAIKU_LOVE_MODEL:-qwen}
+      HAIKU_LOVE_SESSIONS: /data/sessions.db
     env_file:
       - path: .env
         required: false
     volumes:
       - ./haiku.love.yaml:/app/haiku.love.yaml:ro
+      - sessions:/data
     expose:
       - "8000"
   frontend:
     build:
       context: .
       dockerfile: frontend/Dockerfile
-      args:
-        HAIKU_LOVE_AGENT_URL: http://backend:8000/agent
+    environment:
+      HAIKU_LOVE_BACKEND_URL: http://backend:8000
     ports:
       - "127.0.0.1:30904:3000"
     depends_on:
       - backend
+
+volumes:
+  sessions:

@@ -1,19 +1,22 @@
 import argparse
+import asyncio
 import os
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import uvicorn
-from ag_ui.core import UserMessage
-from pydantic import ValidationError
+from ag_ui.core import BaseEvent, Message, RunAgentInput, StateSnapshotEvent
+from pydantic import TypeAdapter, ValidationError
+from pydantic_ai import Agent, AgentRunResult
 from pydantic_ai.models import Model
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 from pydantic_monty import AsyncMonty
 from starlette.applications import Starlette
+from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse, Response
+from starlette.responses import PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 from haiku.love.builder import builder, chat_model
@@ -23,6 +26,92 @@ from haiku.love.sessions import Sessions, default_path
 from haiku.love.sessions import routes as session_routes
 from haiku.love.telemetry import configure_logfire
 
+MESSAGES = TypeAdapter(list[Message])
+
+
+def dumped(message: Message) -> dict[str, Any]:
+    return message.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
+async def turn_events(
+    adapter: AGUIAdapter[ChatDeps, str],
+    deps: ChatDeps,
+    sessions: Sessions,
+    session_id: str,
+    run_id: str,
+    user_message: dict[str, Any],
+) -> AsyncGenerator[BaseEvent]:
+    """The run's events, with the turn committed once the run completes.
+
+    The commit is the durable boundary: it runs before the state snapshot and
+    `RUN_FINISHED` go out, and it is shielded, so a client leaving during or
+    after it does not undo a completed turn. A run that does not complete
+    stores nothing. The session is held until the commit lands.
+    """
+    commit: asyncio.Future[None] | None = None
+
+    async def on_complete(result: AgentRunResult[str]) -> AsyncIterator[BaseEvent]:
+        nonlocal commit
+        messages = [dumped(m) for m in AGUIAdapter.dump_messages(result.new_messages())]
+        commit = sessions.start_commit(
+            session_id,
+            run_id,
+            sessions.commit_turn(
+                session_id, run_id, user_message, messages, deps.state
+            ),
+        )
+        await asyncio.shield(commit)
+        yield StateSnapshotEvent(snapshot=deps.state)
+
+    try:
+        async for event in adapter.run_stream(deps=deps, on_complete=on_complete):
+            yield event
+    finally:
+        if commit is None:
+            sessions.abandon(session_id, run_id)
+
+
+async def start_turn(
+    sessions: Sessions,
+    agent: Agent[ChatDeps, str],
+    deps: ChatDeps,
+    run_input: RunAgentInput,
+    accept: str | None,
+) -> tuple[AGUIAdapter[ChatDeps, str], AsyncGenerator[BaseEvent]]:
+    """Hold the session and prepare a run on it: one new user message, the rest from the store."""
+    session_id, run_id = run_input.thread_id, run_input.run_id
+    sessions.admit(session_id, run_id)
+    try:
+        session = await sessions.get(session_id)
+        stored = {message["id"] for message in session["messages"]}
+        new = [m for m in run_input.messages if m.id not in stored]
+        if (
+            len(new) != 1
+            or new[0] is not run_input.messages[-1]
+            or new[0].role != "user"
+        ):
+            raise HTTPException(400, "the input must end in one new user message")
+        if run_id in session["runs"]:
+            raise HTTPException(400, f"run {run_id!r} is already stored")
+        authoritative = run_input.model_copy(
+            update={
+                "messages": [*MESSAGES.validate_python(session["messages"]), new[0]],
+                "state": session["state"],
+                "tools": [],
+                "context": [],
+                "forwarded_props": {},
+            }
+        )
+        adapter = AGUIAdapter(agent=agent, run_input=authoritative, accept=accept)
+        events = turn_events(
+            adapter, deps, sessions, session_id, run_id, dumped(new[0])
+        )
+        sessions.tie(session_id, run_id, events)
+    except BaseException:
+        sessions.release(session_id, run_id)
+        raise
+    return adapter, events
+
 
 def create_app(
     chat: Model,
@@ -31,7 +120,7 @@ def create_app(
     sessions: Path,
     retries: int = 3,
 ) -> Starlette:
-    """`POST /agent`: AG-UI runs of the chat agent, which builds apps with the builder. The session routes over the store at `sessions`."""
+    """The chat over AG-UI at `POST /v1/chat/stream`, and the session routes over the store at `sessions`."""
     talker = chat_agent(chat)
     maker = builder(build, retries, output)
     holder: dict[str, AsyncMonty] = {}
@@ -44,25 +133,24 @@ def create_app(
             yield
         await app.state.sessions.aclose()
 
-    async def run(request: Request) -> Response:
+    async def stream(request: Request) -> Response:
         try:
             run_input = AGUIAdapter.build_run_input(await request.body())
         except ValidationError as error:
             return PlainTextResponse(str(error), status_code=422)
-        if not run_input.messages or not isinstance(
-            run_input.messages[-1], UserMessage
-        ):
-            return PlainTextResponse("A run ends in a user message.", status_code=400)
-        # The client's tools and context stay out of the run, and the state starts empty.
-        trusted = run_input.model_copy(update={"state": {}, "tools": [], "context": []})
-        adapter = AGUIAdapter(
-            agent=talker, run_input=trusted, accept=request.headers.get("accept")
-        )
+        accept = request.headers.get("accept")
         deps = ChatDeps(pool=holder["pool"], builder=maker)
-        return adapter.streaming_response(adapter.run_stream(deps=deps))
+        adapter, events = await start_turn(
+            request.app.state.sessions, talker, deps, run_input, accept
+        )
+        return StreamingResponse(
+            adapter.encode_stream(events),
+            media_type=adapter.build_event_stream().content_type,
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
 
     return Starlette(
-        routes=[Route("/agent", run, methods=["POST"]), *session_routes],
+        routes=[Route("/v1/chat/stream", stream, methods=["POST"]), *session_routes],
         lifespan=lifespan,
     )
 
