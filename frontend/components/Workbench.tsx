@@ -1,21 +1,9 @@
 "use client";
 
-import { Monty } from "@pydantic/monty/wasm";
-import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
-import { type App, validationErrors } from "@/lib/app";
+import { useState } from "react";
 import type { Listed } from "@/lib/apps";
-
-// The renderer's custom elements need a browser, so the server never loads them.
-const Preview = dynamic(() => import("./Preview").then((m) => m.Preview), {
-	ssr: false,
-});
-
-interface Opened {
-	key: number;
-	app: App;
-	grants: string[] | null;
-}
+import { useMonty } from "@/lib/monty";
+import { AppPane, useOpening } from "./AppPane";
 
 const GROUPS = [
 	["eval", "Eval reference apps"],
@@ -24,42 +12,22 @@ const GROUPS = [
 
 /** The listed apps and a box for pasting one, and the preview of the app opened. */
 export function Workbench({ apps }: { apps: Listed[] }) {
-	const [pool, setPool] = useState<Monty>();
+	const pool = useMonty();
 	const [pasted, setPasted] = useState("");
-	const [errors, setErrors] = useState<string[]>([]);
-	const [opened, setOpened] = useState<Opened>();
-	// Each open takes the next number, and only the latest one lands.
-	const opens = useRef(0);
-
-	useEffect(() => {
-		const created = Monty.create();
-		created.then(setPool);
-		return () => {
-			created.then((sandbox) => sandbox.close());
-		};
-	}, []);
+	const opening = useOpening();
 
 	if (pool === undefined) return <p>Starting the sandbox…</p>;
-
-	async function open(app: unknown, grants: string[] | null) {
-		const key = ++opens.current;
-		const found = await validationErrors(pool as Monty, app);
-		if (key !== opens.current) return;
-		setErrors(found);
-		setOpened(found.length > 0 ? undefined : { key, app: app as App, grants });
-	}
+	const sandbox = pool;
 
 	function openPasted() {
 		let app: unknown;
 		try {
 			app = JSON.parse(pasted);
 		} catch (error) {
-			opens.current += 1;
-			setErrors([`The text is not JSON: ${(error as Error).message}`]);
-			setOpened(undefined);
+			opening.refuse([`The text is not JSON: ${(error as Error).message}`]);
 			return;
 		}
-		open(app, null);
+		opening.open(sandbox, app, null);
 	}
 
 	return (
@@ -76,7 +44,9 @@ export function Workbench({ apps }: { apps: Listed[] }) {
 										<button
 											type="button"
 											className="hover:underline"
-											onClick={() => open(listed.app, listed.grants)}
+											onClick={() =>
+												opening.open(sandbox, listed.app, listed.grants)
+											}
 										>
 											{listed.name}
 										</button>
@@ -104,23 +74,7 @@ export function Workbench({ apps }: { apps: Listed[] }) {
 					</button>
 				</section>
 			</nav>
-			<main>
-				{errors.length > 0 && (
-					<ul className="space-y-1 text-sm text-red-700">
-						{errors.map((error) => (
-							<li key={error}>{error}</li>
-						))}
-					</ul>
-				)}
-				{opened && (
-					<Preview
-						key={opened.key}
-						app={opened.app}
-						grants={opened.grants}
-						pool={pool}
-					/>
-				)}
-			</main>
+			<AppPane opening={opening} pool={pool} />
 		</div>
 	);
 }

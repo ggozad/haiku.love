@@ -1,0 +1,84 @@
+"use client";
+
+import type { Monty } from "@pydantic/monty/wasm";
+import dynamic from "next/dynamic";
+import { useEffect, useRef, useState } from "react";
+import { type App, validationErrors } from "@/lib/app";
+
+// The renderer's custom elements need a browser, so the server never loads them.
+const Preview = dynamic(() => import("./Preview").then((m) => m.Preview), {
+	ssr: false,
+});
+
+interface Opened {
+	key: number;
+	app: App;
+	grants: string[] | null;
+}
+
+export interface Opening {
+	errors: string[];
+	opened: Opened | undefined;
+	/** Validates the app and opens it, unless a later open or refusal came first. */
+	open(pool: Monty, app: unknown, grants: string[] | null): Promise<void>;
+	/** Shows the errors in place of any app. */
+	refuse(errors: string[]): void;
+}
+
+export function useOpening(): Opening {
+	const [errors, setErrors] = useState<string[]>([]);
+	const [opened, setOpened] = useState<Opened>();
+	// Each open takes the next number, and only the latest one lands. Unmounting ends them all.
+	const opens = useRef(0);
+
+	useEffect(
+		() => () => {
+			opens.current += 1;
+		},
+		[],
+	);
+
+	async function open(pool: Monty, app: unknown, grants: string[] | null) {
+		const key = ++opens.current;
+		let found: string[];
+		try {
+			found = await validationErrors(pool, app);
+		} catch (error) {
+			found = [(error as Error).message];
+		}
+		if (key !== opens.current) return;
+		setErrors(found);
+		setOpened(found.length > 0 ? undefined : { key, app: app as App, grants });
+	}
+
+	function refuse(errors: string[]) {
+		opens.current += 1;
+		setErrors(errors);
+		setOpened(undefined);
+	}
+
+	return { errors, opened, open, refuse };
+}
+
+/** Why the app cannot open, or its preview. */
+export function AppPane({ opening, pool }: { opening: Opening; pool: Monty }) {
+	return (
+		<main>
+			{opening.errors.length > 0 && (
+				<ul className="space-y-1 text-sm text-red-700">
+					{opening.errors.map((error) => (
+						<li key={error}>{error}</li>
+					))}
+				</ul>
+			)}
+			{opening.opened && (
+				<Preview
+					key={opening.opened.key}
+					app={opening.opened.app}
+					grants={opening.opened.grants}
+					pool={pool}
+				/>
+			)}
+		</main>
+	);
+}

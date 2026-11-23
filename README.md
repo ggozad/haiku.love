@@ -24,6 +24,11 @@ pnpm dev
 pnpm test
 ```
 
+`http://localhost:3000/` is a chat with the builder: each message builds an
+app, and the app opens beside the chat. Next forwards `/api/agent` to
+`HAIKU_LOVE_AGENT_URL`, `http://127.0.0.1:8000/agent` by default, read when the
+frontend is built or `pnpm dev` starts.
+
 `http://localhost:3000/preview` lists the eval's reference apps and the test
 apps, and opens an App pasted as JSON (the `app` of a row in
 `evals/results/*.jsonl`). Handlers run on Monty's WebAssembly build in the

@@ -46,11 +46,14 @@ evals/
 └── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
 haiku.love.yaml          # the models: qwen, gemma on ollama-box's Ollama, glimmer on gpu-box :11450, each with -native / -express variants
 frontend/                # Next.js; apps run in the browser
-├── app/                 # routes, no logic; /preview lists the apps
+├── app/                 # routes, no logic; / is the chat, /preview lists the apps; next.config.ts rewrites /api/agent to HAIKU_LOVE_AGENT_URL, read at build
 ├── components/
-│   ├── Workbench.tsx    # the reference and test apps, a box for a pasted App, validationErrors() before opening, the Monty pool
+│   ├── Chat.tsx         # messages to the builder over AG-UI (HttpAgent), each run's outcome, the app of a STATE_SNAPSHOT opened
+│   ├── Workbench.tsx    # the reference and test apps, a box for a pasted App
+│   ├── AppPane.tsx      # useOpening(): validationErrors() before opening, the latest open lands; AppPane: the errors or the Preview
 │   └── Preview.tsx      # one app: A2uiSurface with Markdown from @a2ui/markdown-it, handlers through act(), inert while one runs, the data model, the last failure, Reset
 └── lib/
+    ├── monty.ts         # useMonty(): the page's Monty pool, created in the browser
     ├── apps.ts          # listApps(): evals/reference in case order with each case's grants, and tests/apps
     ├── app.ts           # App, LIMITS, operations(), processor(); validationErrors(): the app's shape, A2UI errors, actions with no handler, handlers that do not load
     ├── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, the new state or a HandlerFailed

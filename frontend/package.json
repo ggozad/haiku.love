@@ -17,6 +17,7 @@
 		"@a2ui/markdown-it": "~0.2.2",
 		"@a2ui/react": "~0.15.0",
 		"@a2ui/web_core": "~0.15.0",
+		"@ag-ui/client": "~1.0.5",
 		"@pydantic/monty": "~1.6.0",
 		"next": "~16.4.6",
 		"react": "~19.3.1",

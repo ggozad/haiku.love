@@ -144,6 +144,17 @@ describe("Workbench", () => {
 		expect(state()).toEqual({ count: 0 });
 	});
 
+	test("drops an app still validating when the page is left", async () => {
+		const { unmount } = render(<Workbench apps={APPS} />);
+		await ready();
+
+		paste(JSON.stringify(SLOW_TO_OPEN));
+		unmount();
+		await new Promise((resolve) => setTimeout(resolve, 800));
+
+		expect(document.body.textContent).toBe("");
+	});
+
 	test("opens nothing when an invalid paste follows a slow one", async () => {
 		render(<Workbench apps={APPS} />);
 		await ready();
