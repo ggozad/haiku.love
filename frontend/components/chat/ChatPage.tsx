@@ -51,8 +51,7 @@ function ChatSession({
 	);
 	const [, rerender] = useReducer((n: number) => n + 1, 0);
 	const [running, setRunning] = useState(false);
-	// A run whose outcome is not known yet holds the session: a new run would
-	// replace its record, and its message could no longer come back.
+	// A run whose outcome is not known yet holds the session until it settles.
 	const [unsettled, setUnsettled] = useState(
 		() => loadPending(sessionId) !== null,
 	);

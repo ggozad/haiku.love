@@ -44,9 +44,10 @@ async function upstream(
 
 afterEach(async () => {
 	vi.unstubAllEnvs();
-	for (const server of servers.splice(0)) server.closeAllConnections();
+	const closing = servers.splice(0);
+	for (const server of closing) server.closeAllConnections();
 	await Promise.all(
-		servers.map((server) => new Promise((resolve) => server.close(resolve))),
+		closing.map((server) => new Promise((resolve) => server.close(resolve))),
 	);
 });
 
