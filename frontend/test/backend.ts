@@ -162,9 +162,10 @@ export class FakeBackend {
 			if (!response.writableEnded) end();
 		});
 		response.writeHead(200, { "content-type": "text/event-stream" });
+		// Each event follows a keep-alive comment, as the backend sends during a quiet run.
 		const send = (event: object) => {
 			if (!response.destroyed)
-				response.write(`data: ${JSON.stringify(event)}\n\n`);
+				response.write(`: keepalive\n\ndata: ${JSON.stringify(event)}\n\n`);
 		};
 		const ids = { threadId: body.threadId, runId };
 		send({ type: "RUN_STARTED", ...ids });

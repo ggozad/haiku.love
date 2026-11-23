@@ -7,7 +7,13 @@ from typing import Any, Literal
 
 import pytest
 from ag_ui.core import RunAgentInput
-from pydantic_ai.messages import ModelMessage, ModelRequest, UserPromptPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    ToolCallPart,
+    UserPromptPart,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_monty import AsyncMonty
@@ -19,7 +25,7 @@ from haiku.love.app import App, validation_errors
 from haiku.love.builder import EXAMPLE, builder, chat_model
 from haiku.love.chat import ChatDeps, chat_agent
 from haiku.love.config import load_config
-from haiku.love.server import create_app, main, start_turn
+from haiku.love.server import create_app, main, start_turn, with_keepalive
 from haiku.love.sessions import Sessions
 
 ROOT = Path(__file__).parent.parent
@@ -169,6 +175,30 @@ def test_a_later_turn_takes_the_history_and_state_from_the_store(
     assert user_prompts(said[2]) == ["A todo list.", "What does it do?"]
     assert snapshots(got) == [{"app": EXAMPLE}]
     assert client.get(f"/api/sessions/{session}").json()["runs"] == ["r1", "r2"]
+
+
+def test_a_quiet_run_keeps_its_stream_alive(tmp_path: Path, chat_replying: Any) -> None:
+    talk, _ = chat_replying(["A todo list."], "Done.")
+
+    async def slow(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        await asyncio.sleep(0.3)
+        return ModelResponse(
+            parts=[ToolCallPart(info.output_tools[0].name, json.dumps(EXAMPLE))]
+        )
+
+    app = create_app(
+        talk, FunctionModel(slow), "tool", tmp_path / "s.db", keepalive=0.05
+    )
+    with TestClient(app) as client:
+        session = new_session(client)
+        response = client.post(
+            "/v1/chat/stream",
+            json=run_input(session, "A todo list."),
+            headers={"accept": "text/event-stream"},
+        )
+
+    assert ": keepalive\n\n" in response.text
+    assert '"type":"RUN_FINISHED"' in response.text
 
 
 def test_a_failed_run_stores_nothing_and_releases_the_session(
@@ -427,3 +457,46 @@ async def test_qwen_builds_a_valid_counter_through_the_chat(
 
     app = App.model_validate(snapshots(got)[-1]["app"])
     assert await validation_errors(pool, app) == []
+
+
+async def test_closing_a_kept_alive_stream_closes_its_source() -> None:
+    closed: list[bool] = []
+
+    async def source() -> AsyncIterator[str]:
+        try:
+            yield "data: one\n\n"
+            await asyncio.Event().wait()
+        finally:
+            closed.append(True)
+
+    stream = with_keepalive(source(), 10.0)
+    assert await anext(stream) == "data: one\n\n"
+
+    await stream.aclose()
+
+    assert closed == [True]
+
+
+async def test_cancelling_a_kept_alive_stream_mid_wait_closes_its_source() -> None:
+    closed: list[bool] = []
+
+    async def source() -> AsyncIterator[str]:
+        try:
+            await asyncio.Event().wait()
+            yield "never"
+        finally:
+            closed.append(True)
+
+    stream = with_keepalive(source(), 0.01)
+
+    async def consume() -> None:
+        async for _ in stream:
+            pass
+
+    consumer = asyncio.create_task(consume())
+    await asyncio.sleep(0.05)
+    consumer.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await consumer
+
+    assert closed == [True]

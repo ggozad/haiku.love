@@ -203,6 +203,10 @@ Each entry is the trap and what to do.
 - **Next's rewrite proxy cuts a stream at about 30 s**, and a chat turn with a
   build outlasts it. The browser reaches the backend through the route handler
   in `app/api/backend/`, which streams both bodies with no timeout.
+- **A proxy closes a stream that stays silent.** Node's fetch, which the
+  frontend's proxy uses, gives up after 300 s without a body byte, and a build
+  on qwen can take longer. The chat stream sends an SSE comment,
+  `: keepalive`, after 15 s without an event.
 - **Next writes its own `AGENTS.md`** into `frontend/` unless
   `agentRules: false` is set in `next.config.ts`.
 - **ty treats `dict` as invariant:** type read-only parameters that accept

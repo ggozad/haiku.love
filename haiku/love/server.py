@@ -2,7 +2,7 @@ import argparse
 import asyncio
 import os
 from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any, Literal
 
@@ -31,6 +31,37 @@ MESSAGES = TypeAdapter(list[Message])
 
 def dumped(message: Message) -> dict[str, Any]:
     return message.model_dump(mode="json", by_alias=True, exclude_none=True)
+
+
+KEEPALIVE = ": keepalive\n\n"
+
+
+async def with_keepalive(
+    chunks: AsyncIterator[str], every: float
+) -> AsyncGenerator[str]:
+    """The chunks, with an SSE comment whenever `every` seconds pass without one."""
+    source = aiter(chunks)
+    pending = asyncio.ensure_future(anext(source))
+    try:
+        while True:
+            done, _ = await asyncio.wait({pending}, timeout=every)
+            if not done:
+                yield KEEPALIVE
+                continue
+            try:
+                chunk = pending.result()
+            except StopAsyncIteration:
+                return
+            yield chunk
+            pending = asyncio.ensure_future(anext(source))
+    finally:
+        pending.cancel()
+        with suppress(BaseException):
+            await pending
+        if isinstance(
+            source, AsyncGenerator
+        ):  # pragma: no branch - encode_stream is a generator
+            await source.aclose()
 
 
 async def turn_events(
@@ -119,6 +150,7 @@ def create_app(
     output: Literal["tool", "native", "express"],
     sessions: Path,
     retries: int = 3,
+    keepalive: float = 15.0,
 ) -> Starlette:
     """The chat over AG-UI at `POST /v1/chat/stream`, and the session routes over the store at `sessions`."""
     talker = chat_agent(chat)
@@ -144,7 +176,7 @@ def create_app(
             request.app.state.sessions, talker, deps, run_input, accept
         )
         return StreamingResponse(
-            adapter.encode_stream(events),
+            with_keepalive(adapter.encode_stream(events), keepalive),
             media_type=adapter.build_event_stream().content_type,
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
