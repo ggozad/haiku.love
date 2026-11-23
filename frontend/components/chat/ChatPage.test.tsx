@@ -144,6 +144,7 @@ describe("ChatPage", () => {
 		send("A counter.");
 		fireEvent.click(await screen.findByRole("button", { name: "+" }));
 		await waitFor(() => expect(state()).toEqual({ count: 1 }));
+		expect(screen.getByTestId("state").closest("details")).not.toBeNull();
 
 		held.open();
 		await screen.findByLabelText("Send");

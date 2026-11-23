@@ -55,7 +55,7 @@ frontend/                # Next.js; apps run in the browser
 │   ├── ui/              # shadcn/ui parts the chat uses, trimmed to what it uses
 │   ├── Workbench.tsx    # the reference and test apps, a box for a pasted App
 │   ├── AppPane.tsx      # useOpening(): validationErrors() before opening, the latest open lands; AppPane: the errors or the Preview
-│   └── Preview.tsx      # one app: A2uiSurface with Markdown from @a2ui/markdown-it, handlers through act(), inert while one runs, the data model, the last failure, Reset
+│   └── Preview.tsx      # one app: A2uiSurface with Markdown from @a2ui/markdown-it, handlers through act(), inert while one runs, the last failure, the data model and Reset (folded under "Data" in the chat)
 └── lib/
     ├── monty.ts         # useMonty(): the page's Monty pool, created in the browser
     ├── backend.ts       # Backend: the session routes, the stream URL, reconcile() of a run the page did not see finish

@@ -62,8 +62,16 @@ export function useOpening(): Opening {
 	return { errors, opened, open, refuse, clear: () => refuse([]) };
 }
 
-/** Why the app cannot open, or its preview. */
-export function AppPane({ opening, pool }: { opening: Opening; pool: Monty }) {
+/** Why the app cannot open, or its preview. `folded` folds the preview's data and Reset away. */
+export function AppPane({
+	opening,
+	pool,
+	folded = false,
+}: {
+	opening: Opening;
+	pool: Monty;
+	folded?: boolean;
+}) {
 	return (
 		<main>
 			{opening.errors.length > 0 && (
@@ -79,6 +87,7 @@ export function AppPane({ opening, pool }: { opening: Opening; pool: Monty }) {
 					app={opening.opened.app}
 					grants={opening.opened.grants}
 					pool={pool}
+					folded={folded}
 				/>
 			)}
 		</main>

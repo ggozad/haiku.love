@@ -174,6 +174,31 @@ describe("Preview", () => {
 		);
 	});
 
+	test("folds the data and Reset away, and keeps them working", async () => {
+		render(<Preview app={INCREMENT} grants={[]} pool={pool} folded />);
+		const data = screen.getByText("Data").closest("details") as HTMLElement;
+		expect(data.hasAttribute("open")).toBe(false);
+		expect(data.contains(screen.getByTestId("state"))).toBe(true);
+
+		await press();
+		await waitFor(() => expect(state().count).toBe(1));
+		fireEvent.click(
+			screen.getByRole("button", { name: "Reset", hidden: true }),
+		);
+
+		await waitFor(() => expect(state().count).toBe(0));
+	});
+
+	test("shows a handler's failure outside the folded data", async () => {
+		const app = counter("def handle(state, event):\n    return 1 / 0\n");
+		render(<Preview app={app} grants={[]} pool={pool} folded />);
+
+		await press();
+
+		const failure = await screen.findByText(/ZeroDivisionError/);
+		expect(failure.closest("details")).toBeNull();
+	});
+
 	test("names the grants the preview lacks", () => {
 		render(<Preview app={INCREMENT} grants={["fetch"]} pool={pool} />);
 

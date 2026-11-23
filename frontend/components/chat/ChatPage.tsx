@@ -233,7 +233,7 @@ function ChatSession({
 				{pool === undefined ? (
 					<p className="text-sm text-muted-foreground">Starting the sandbox…</p>
 				) : (
-					<AppPane opening={opening} pool={pool} />
+					<AppPane opening={opening} pool={pool} folded />
 				)}
 			</section>
 		</div>

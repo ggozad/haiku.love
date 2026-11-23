@@ -20,10 +20,12 @@ interface Props {
 	/** The app's grants, or null when they are not known. */
 	grants: string[] | null;
 	pool: Monty;
+	/** Fold the data model and Reset under a closed "Data" toggle. */
+	folded?: boolean;
 }
 
 /** An app's surface with its handlers on Monty, its data model and its last handler failure. */
-export function Preview({ app, grants, pool }: Props) {
+export function Preview({ app, grants, pool, folded = false }: Props) {
 	const [rendering] = useState(() => {
 		const created = processor((action) => run(action));
 		created.processMessages(operations(app));
@@ -80,44 +82,67 @@ export function Preview({ app, grants, pool }: Props) {
 	}
 
 	const missing = grants === null ? [] : grants;
+	const screen = (
+		<>
+			{grants === null && (
+				<p className="text-sm text-amber-700">
+					The preview has no host functions.
+				</p>
+			)}
+			{missing.length > 0 && (
+				<p className="text-sm text-amber-700">
+					The preview has no host functions: {missing.join(", ")}.
+				</p>
+			)}
+			<div data-testid="surface" inert={busy}>
+				<MarkdownContext.Provider value={renderMarkdown}>
+					<A2uiSurface surface={surface as never} />
+				</MarkdownContext.Provider>
+			</div>
+		</>
+	);
+	const data = (
+		<>
+			<button
+				type="button"
+				className="rounded border px-3 py-1"
+				onClick={reset}
+			>
+				Reset
+			</button>
+			<pre
+				data-testid="state"
+				className="overflow-auto rounded bg-neutral-100 p-3 text-xs"
+			>
+				{JSON.stringify(state, null, 2)}
+			</pre>
+		</>
+	);
+	const failed = failure && (
+		<p className="whitespace-pre-wrap text-sm text-red-700">
+			{failure.handler}: {failure.message}
+		</p>
+	);
+	if (folded) {
+		return (
+			<div className="space-y-3">
+				{screen}
+				{failed}
+				<details className="space-y-2 text-sm">
+					<summary className="cursor-pointer text-muted-foreground">
+						Data
+					</summary>
+					<div className="space-y-2 pt-2">{data}</div>
+				</details>
+			</div>
+		);
+	}
 	return (
 		<div className="grid grid-cols-[1fr_20rem] gap-6">
+			<div className="space-y-3">{screen}</div>
 			<div className="space-y-3">
-				{grants === null && (
-					<p className="text-sm text-amber-700">
-						The preview has no host functions.
-					</p>
-				)}
-				{missing.length > 0 && (
-					<p className="text-sm text-amber-700">
-						The preview has no host functions: {missing.join(", ")}.
-					</p>
-				)}
-				<div data-testid="surface" inert={busy}>
-					<MarkdownContext.Provider value={renderMarkdown}>
-						<A2uiSurface surface={surface as never} />
-					</MarkdownContext.Provider>
-				</div>
-			</div>
-			<div className="space-y-3">
-				<button
-					type="button"
-					className="rounded border px-3 py-1"
-					onClick={reset}
-				>
-					Reset
-				</button>
-				<pre
-					data-testid="state"
-					className="overflow-auto rounded bg-neutral-100 p-3 text-xs"
-				>
-					{JSON.stringify(state, null, 2)}
-				</pre>
-				{failure && (
-					<p className="whitespace-pre-wrap text-sm text-red-700">
-						{failure.handler}: {failure.message}
-					</p>
-				)}
+				{data}
+				{failed}
 			</div>
 		</div>
 	);
