@@ -38,7 +38,7 @@ def run_input(*texts: str, **extra: Any) -> dict[str, Any]:
 
 
 @pytest.fixture
-def client_for() -> Iterator[Any]:
+def client_for(tmp_path: Path) -> Iterator[Any]:
     clients: list[TestClient] = []
 
     def make(
@@ -46,7 +46,7 @@ def client_for() -> Iterator[Any]:
         build: Model,
         output: Literal["tool", "native", "express"] = "tool",
     ) -> TestClient:
-        client = TestClient(create_app(talk, build, output))
+        client = TestClient(create_app(talk, build, output, tmp_path / "s.db"))
         client.__enter__()
         clients.append(client)
         return client
@@ -163,6 +163,18 @@ def test_a_malformed_run_is_refused(
 
     assert response.status_code == 422
     assert said == []
+
+
+def test_the_server_serves_the_sessions(
+    client_for: Any, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, _ = chat_replying()
+    build, _ = builder_replying("tool")
+    client = client_for(talk, build)
+
+    created = client.post("/api/sessions").json()
+
+    assert client.get("/api/sessions").json()["sessions"] == [created]
 
 
 def test_an_unknown_model_is_refused_at_startup(

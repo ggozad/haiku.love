@@ -2,6 +2,7 @@ import argparse
 import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Literal
 
 import uvicorn
@@ -18,6 +19,8 @@ from starlette.routing import Route
 from haiku.love.builder import builder, chat_model
 from haiku.love.chat import ChatDeps, chat_agent
 from haiku.love.config import load_config
+from haiku.love.sessions import Sessions, default_path
+from haiku.love.sessions import routes as session_routes
 from haiku.love.telemetry import configure_logfire
 
 
@@ -25,18 +28,21 @@ def create_app(
     chat: Model,
     build: Model,
     output: Literal["tool", "native", "express"],
+    sessions: Path,
     retries: int = 3,
 ) -> Starlette:
-    """`POST /agent`: AG-UI runs of the chat agent, which builds apps with the builder."""
+    """`POST /agent`: AG-UI runs of the chat agent, which builds apps with the builder. The session routes over the store at `sessions`."""
     talker = chat_agent(chat)
     maker = builder(build, retries, output)
     holder: dict[str, AsyncMonty] = {}
 
     @asynccontextmanager
-    async def lifespan(_: Starlette) -> AsyncGenerator[None]:
+    async def lifespan(app: Starlette) -> AsyncGenerator[None]:
+        app.state.sessions = Sessions(sessions)
         async with AsyncMonty() as pool, talker, maker:
             holder["pool"] = pool
             yield
+        await app.state.sessions.aclose()
 
     async def run(request: Request) -> Response:
         try:
@@ -55,7 +61,10 @@ def create_app(
         deps = ChatDeps(pool=holder["pool"], builder=maker)
         return adapter.streaming_response(adapter.run_stream(deps=deps))
 
-    return Starlette(routes=[Route("/agent", run, methods=["POST"])], lifespan=lifespan)
+    return Starlette(
+        routes=[Route("/agent", run, methods=["POST"]), *session_routes],
+        lifespan=lifespan,
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -73,7 +82,9 @@ def main(argv: list[str] | None = None) -> None:
     configure_logfire()  # pragma: no cover
     model = chat_model(config)  # pragma: no cover
     uvicorn.run(  # pragma: no cover
-        create_app(model, model, config.output), host=args.host, port=args.port
+        create_app(model, model, config.output, default_path()),
+        host=args.host,
+        port=args.port,
     )
 
 

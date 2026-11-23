@@ -38,7 +38,8 @@ haiku/                   # NO __init__.py (implicit namespace package)
     ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; prompt(), build(), retry_text(), rejection(); INSTRUCTIONS (JSON modes) and EXPRESS_INSTRUCTIONS share LOGIC; EXAMPLE (the todo app)
     ├── express.py       # parse_express(): an App from an Express reply (<a2ui>, <data>, <handler> sections), every problem a ModelRetry; to_express(), to_reply()
     ├── chat.py          # chat_agent(): talks with the user, builds with build_app (sequential), which puts the App in ChatDeps.state and sends it as STATE_SNAPSHOT, or returns the builder's final rejection
-    ├── server.py        # create_app(): POST /agent, AG-UI runs of the chat agent on the client's messages; `python -m haiku.love.server`
+    ├── server.py        # create_app(): POST /agent, AG-UI runs of the chat agent on the client's messages, and the session routes; `python -m haiku.love.server`
+    ├── sessions.py      # Sessions: chat sessions in one SQLite file (HAIKU_LOVE_SESSIONS, default sessions.db), messages, state and committed run ids; admit/release hold a session for one run; the /api/sessions routes, /app downloads the session's App
     └── telemetry.py     # configure_logfire(): whether a token was found
 evals/
 ├── cases.yaml           # the build eval's cases (tiers state, lists, host, screens, complex): description, grants, fixture, script, expected state, files and prompts

@@ -12,3 +12,4 @@ frontend/coverage/
 frontend/next-env.d.ts
 frontend/*.tsbuildinfo
 .playwright-mcp/
+sessions.db

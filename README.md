@@ -17,6 +17,11 @@ app with its `build_app` tool, which sends the app as AG-UI state,
 `{"app": ...}`. A build that fails reaches the agent with the builder's last
 errors.
 
+The server keeps chat sessions in one SQLite file, `HAIKU_LOVE_SESSIONS`
+(`sessions.db` in the working directory by default): `GET/POST /api/sessions`,
+`GET/PATCH/DELETE /api/sessions/{id}`, and `GET /api/sessions/{id}/app`, which
+downloads the session's app as JSON.
+
 The frontend is in `frontend/`:
 
 ```bash

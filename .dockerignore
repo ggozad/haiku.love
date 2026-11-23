@@ -5,3 +5,4 @@
 **/.next
 frontend/coverage
 evals/results
+sessions.db
