@@ -38,14 +38,24 @@ from pydantic_evals.evaluators import Evaluator, EvaluatorContext
 from pydantic_monty import AsyncMonty
 
 from haiku.love.app import App
-from haiku.love.builder import build, builder, chat_model, retry_text
+from haiku.love.builder import (
+    build,
+    builder,
+    chat_model,
+    edit_description,
+    retry_text,
+)
 from haiku.love.config import ModelConfig, load_config
 from haiku.love.host import Fixture, Host, HostFunction
 from haiku.love.interaction import Played, Step, play
 from haiku.love.telemetry import configure_logfire
 
 CASES = Path(__file__).parent / "cases.yaml"
+REFERENCE = Path(__file__).parent / "reference"
 RESULTS = Path(__file__).parent / "results"
+
+
+Output = Literal["tool", "native", "express"]
 
 
 class Expect(BaseModel):
@@ -62,15 +72,24 @@ class BuildCase(BaseModel):
 
     id: str
     tier: str
+    # An edit case names a reference app to start from; its description is the change.
+    start: str | None = None
     description: str
     grants: list[HostFunction] = []
     fixture: Fixture = Fixture()
     script: list[Step]
     expect: Expect
 
-    def fingerprint(self) -> str:
-        """A hash of the case as written: fields left at their default do not count."""
+    def start_app(self, reference: Path = REFERENCE) -> dict[str, Any] | None:
+        if self.start is None:
+            return None
+        return yaml.safe_load((reference / f"{self.start}.yaml").read_text())
+
+    def fingerprint(self, reference: Path = REFERENCE) -> str:
+        """A hash of the case as written: fields left at their default do not count, and a start app counts by its content."""
         definition = self.model_dump(mode="json", exclude={"id"}, exclude_defaults=True)
+        if self.start is not None:
+            definition["start"] = self.start_app(reference)
         canonical = json.dumps(definition, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(canonical.encode()).hexdigest()[:16]
 
@@ -119,15 +138,24 @@ def select_cases(cases: list[BuildCase], ids: str) -> list[BuildCase]:
 
 
 async def outcome(
-    agent: Agent[AsyncMonty, App], pool: AsyncMonty, case: BuildCase
+    agent: Agent[AsyncMonty, App],
+    pool: AsyncMonty,
+    case: BuildCase,
+    output: Output = "tool",
 ) -> Outcome:
-    """Build the case's app and play its script. Never raises."""
+    """Build the case's app, or change its start app, and play its script. Never raises."""
     started = time.monotonic()
     host = Host(case.fixture, case.grants)
     result = Outcome()
+    start = case.start_app()
+    description = (
+        case.description
+        if start is None
+        else edit_description(start, case.description, output)
+    )
     with capture_run_messages() as messages:
         try:
-            result.app = await build(agent, pool, case.description, case.grants)
+            result.app = await build(agent, pool, description, case.grants)
         except UnexpectedModelBehavior as error:
             result.failure = BuildFailed(kind="invalid", message=str(error))
         except ModelAPIError as error:
@@ -234,6 +262,7 @@ async def run(
     results: Path = RESULTS,
     metadata: dict[str, Any],
     concurrency: int = 1,
+    output: Output = "tool",
 ) -> Path:
     """Run the cases, appending a row per case as it finishes. Returns the results file."""
     run_id = uuid.uuid4().hex[:8]
@@ -241,7 +270,7 @@ async def run(
     partial = results / f"{name}.{run_id}.partial.jsonl"
 
     async def task(case: BuildCase) -> Outcome:
-        result = await outcome(agent, pool, case)
+        result = await outcome(agent, pool, case, output)
         row = {
             "id": case.id,
             "fingerprint": case.fingerprint(),
@@ -351,6 +380,7 @@ async def main(argv: list[str]) -> None:  # pragma: no cover - needs a real mode
             name=args.model,
             metadata=metadata,
             concurrency=args.concurrency,
+            output=config.output,
         )
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     for key in ("ui_valid", "logic_runs", "behaves"):

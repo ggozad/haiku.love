@@ -414,3 +414,116 @@
         - {name: flour, amount: 600, unit: g}
         - {name: milk, amount: 900, unit: ml}
         - {name: eggs, amount: 6, unit: pieces}
+
+- id: counter-reset
+  tier: edits
+  start: counter
+  description: >-
+    Add a button that sends `reset`, which sets /count back to 0.
+  script:
+    - {press: increment}
+    - {press: increment}
+    - {press: reset}
+    - {press: increment}
+    - {press: increment}
+    - {press: increment}
+    - {press: decrement}
+  expect:
+    state: {/count: 2}
+
+- id: todo-clear
+  tier: edits
+  start: todo
+  description: >-
+    Add a button that sends `clear_done`, which removes every item that is
+    done from /items.
+  script:
+    - {fill: /draft, value: milk}
+    - {press: add}
+    - {fill: /draft, value: eggs}
+    - {press: add}
+    - {fill: /draft, value: bread}
+    - {press: add}
+    - {press: toggle, item: 1}
+    - {press: clear_done}
+    - {press: toggle, item: 0}
+  expect:
+    state:
+      /items: [{text: milk, done: true}, {text: bread, done: false}]
+
+- id: tip-preset
+  tier: edits
+  start: tip
+  description: >-
+    Add a button that sends `preset_20`, which sets /percent to "20".
+  script:
+    - {fill: /bill, value: "50"}
+    - {fill: /percent, value: "15"}
+    - {press: preset_20}
+    - {press: calculate}
+  expect:
+    state: {/percent: "20", /tip: 10.0}
+
+- id: shopping-add
+  tier: edits
+  start: shopping
+  description: >-
+    Add a text field bound to /draft, starting empty, and a button that sends
+    `add`, which appends an item with the draft as its `name` to /items and
+    clears /draft.
+  script:
+    - {press: remove, item: 0}
+    - {fill: /draft, value: tea}
+    - {press: add}
+    - {press: remove, item: 0}
+  expect:
+    state:
+      /draft: ""
+      /items: [{name: eggs}, {name: tea}]
+
+- id: poll-option
+  tier: edits
+  start: poll
+  description: >-
+    Add a text field bound to /draft, starting empty, and a button that sends
+    `add_option`, which appends an option with the draft as its `label` and 0
+    `votes` to /options and clears /draft.
+  script:
+    - {fill: /draft, value: Juice}
+    - {press: add_option}
+    - {press: vote, item: 3}
+    - {press: vote, item: 3}
+    - {press: vote, item: 0}
+  expect:
+    state:
+      /draft: ""
+      /options/0/votes: 1
+      /options/3: {label: Juice, votes: 2}
+
+- id: expenses-category
+  tier: edits
+  start: expenses
+  description: >-
+    Add a text field bound to /category, starting empty. `add` also stores
+    the category on the new expense as `category`, clears /category, and
+    keeps at /by_category, starting as {}, an object mapping each category
+    to the sum of its amounts as a number.
+  script:
+    - {fill: /description, value: coffee}
+    - {fill: /amount, value: "3.5"}
+    - {fill: /category, value: food}
+    - {press: add}
+    - {fill: /description, value: lunch}
+    - {fill: /amount, value: "12"}
+    - {fill: /category, value: food}
+    - {press: add}
+    - {fill: /description, value: bus}
+    - {fill: /amount, value: "2"}
+    - {fill: /category, value: travel}
+    - {press: add}
+  expect:
+    state:
+      /total: 17.5
+      /category: ""
+      /by_category: {food: 15.5, travel: 2}
+      /expenses/2: {description: bus, amount: 2, category: travel}

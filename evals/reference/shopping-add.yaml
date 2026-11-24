@@ -1,0 +1,63 @@
+data:
+  items:
+  - name: bread
+  - name: milk
+  - name: eggs
+  draft: ''
+components:
+- id: root
+  component: Column
+  children:
+  - draft
+  - add
+  - items
+- id: items
+  component: List
+  children:
+    path: /items
+    componentId: item
+- id: item
+  component: Row
+  children:
+  - item_name
+  - remove
+- id: item_name
+  component: Text
+  text:
+    '@path': name
+- id: remove
+  component: Button
+  child: remove_label
+  action:
+    event:
+      name: remove
+      context:
+        name:
+          '@path': name
+- id: remove_label
+  component: Text
+  text: Remove
+- id: draft
+  component: TextField
+  label: New item
+  value:
+    '@path': /draft
+- id: add
+  component: Button
+  child: add_label
+  action:
+    event:
+      name: add
+      context:
+        name:
+          '@path': /draft
+- id: add_label
+  component: Text
+  text: Add
+handlers:
+  remove: |
+    def handle(state, event):
+        return {**state, "items": [i for i in state["items"] if i["name"] != event["name"]]}
+  add: |
+    def handle(state, event):
+        return {**state, "items": state["items"] + [{"name": event["name"]}], "draft": ""}

@@ -1,0 +1,51 @@
+data:
+  count: 0
+components:
+- id: root
+  component: Column
+  children:
+  - count
+  - inc
+  - dec
+  - reset
+- id: count
+  component: Text
+  text:
+    '@path': /count
+- id: inc
+  component: Button
+  child: inc_label
+  action:
+    event:
+      name: increment
+- id: inc_label
+  component: Text
+  text: +
+- id: dec
+  component: Button
+  child: dec_label
+  action:
+    event:
+      name: decrement
+- id: dec_label
+  component: Text
+  text: '-'
+- id: reset
+  component: Button
+  child: reset_label
+  action:
+    event:
+      name: reset
+- id: reset_label
+  component: Text
+  text: Reset
+handlers:
+  increment: |
+    def handle(state, event):
+        return {**state, "count": state["count"] + 1}
+  decrement: |
+    def handle(state, event):
+        return {**state, "count": state["count"] - 1}
+  reset: |
+    def handle(state, event):
+        return {**state, "count": 0}

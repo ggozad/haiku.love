@@ -31,8 +31,9 @@ from evals.build import (
     select_cases,
 )
 from haiku.love.app import App
-from haiku.love.builder import builder
+from haiku.love.builder import builder, edit_description, prompt
 from haiku.love.config import ModelConfig
+from haiku.love.express import to_reply
 from haiku.love.interaction import Played
 
 REFERENCE = Path(__file__).parent.parent / "evals" / "reference"
@@ -417,3 +418,84 @@ def test_select_cases_keeps_file_order_and_strips_whitespace():
 def test_select_cases_refuses_a_bad_selection(ids: str, message: str):
     with pytest.raises(ValueError, match=message):
         select_cases(load_cases(), ids)
+
+
+def edit_case(start: str = "counter") -> BuildCase:
+    return BuildCase.model_validate(
+        {
+            "id": "counter-reset",
+            "tier": "edits",
+            "start": start,
+            "description": "Add a button that sends `reset`.",
+            "script": [{"press": "reset"}],
+            "expect": {"state": {"/count": 0}},
+        }
+    )
+
+
+@pytest.mark.parametrize("output", ["tool", "express"])
+async def test_an_edit_case_hands_the_builder_its_start_app_and_request(
+    pool: AsyncMonty, builder_replying: Any, output: Literal["tool", "express"]
+):
+    case = edit_case()
+    start = yaml.safe_load((REFERENCE / "counter.yaml").read_text())
+    model, seen = builder_replying(output, start)
+
+    await outcome(builder(model, output=output), pool, case, output)
+
+    [request] = [
+        part.content for part in seen[0][0].parts if isinstance(part, UserPromptPart)
+    ]
+    assert request == prompt(edit_description(start, case.description, output), [])
+
+
+def test_the_fingerprint_hashes_the_start_apps_content_not_its_name(tmp_path: Path):
+    (tmp_path / "counter.yaml").write_text("data: {count: 0}\n")
+    (tmp_path / "tally.yaml").write_text("data: {count: 0}\n")
+    first = edit_case("counter").fingerprint(tmp_path)
+
+    renamed = edit_case("tally").fingerprint(tmp_path)
+    (tmp_path / "counter.yaml").write_text("data: {count: 1}\n")
+    changed = edit_case("counter").fingerprint(tmp_path)
+
+    assert renamed == first
+    assert changed != first
+
+
+def test_every_edit_case_starts_from_a_reference_app():
+    starts = [c.start for c in load_cases() if c.start is not None]
+
+    assert starts
+    assert all((REFERENCE / f"{start}.yaml").exists() for start in starts)
+
+
+@pytest.mark.parametrize("case", [c for c in load_cases() if c.start], ids=str)
+async def test_the_start_app_alone_fails_its_edit_case(
+    pool: AsyncMonty, case: BuildCase
+):
+    start = case.start_app()
+    assert start is not None
+
+    result = await outcome(builder(answering(start)), pool, case)
+
+    assert score(case, result)["behaves"] is False
+
+
+async def test_run_edits_in_the_routes_format(
+    pool: AsyncMonty, tmp_path: Path, builder_replying: Any
+):
+    case = edit_case()
+    start = yaml.safe_load((REFERENCE / "counter.yaml").read_text())
+    model, seen = builder_replying("express", start)
+
+    await run(
+        builder(model, output="express"),
+        pool,
+        [case],
+        name="test",
+        results=tmp_path,
+        metadata={},
+        output="express",
+    )
+
+    assert to_reply(start) in str(seen[0][0].parts[-1].content)
