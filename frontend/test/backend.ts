@@ -203,20 +203,20 @@ export function said(
 	};
 }
 
-/** The events of a build_app call that built `app`, and its messages as stored. */
+/** The events of a change_app call that made `app`, and its messages as stored. */
 export function built(
 	id: string,
-	description: string,
+	request: string,
 	app: unknown,
 ): { events: object[]; messages: Json[] } {
-	const args = JSON.stringify({ description });
-	const result = "Built the app.";
+	const args = JSON.stringify({ request });
+	const result = "The app is on screen.";
 	return {
 		events: [
 			{
 				type: "TOOL_CALL_START",
 				toolCallId: id,
-				toolCallName: "build_app",
+				toolCallName: "change_app",
 				parentMessageId: `m-${id}`,
 			},
 			{ type: "TOOL_CALL_ARGS", toolCallId: id, delta: args },
@@ -238,7 +238,7 @@ export function built(
 					{
 						id,
 						type: "function",
-						function: { name: "build_app", arguments: args },
+						function: { name: "change_app", arguments: args },
 					},
 				],
 			},

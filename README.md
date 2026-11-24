@@ -12,10 +12,11 @@ uv run pytest
 `uv run python -m haiku.love.server` serves a chat agent over AG-UI at
 `http://127.0.0.1:8000/v1/chat/stream`. `--model` (or `HAIKU_LOVE_MODEL`) names a model
 in `haiku.love.yaml`, `qwen` by default, for the chat and the builder. `--host`
-and `--port` set where it listens. The agent talks with the user and builds the
-app with its `build_app` tool, which sends the app as AG-UI state,
-`{"app": ...}`. A build that fails reaches the agent with the builder's last
-errors.
+and `--port` set where it listens. A session holds one app. The agent talks
+with the user and makes and changes that app with its `change_app` tool, which
+hands the builder the request, after the current app when there is one, and
+sends the new app as AG-UI state, `{"app": ...}`. A change that fails reaches
+the agent with the builder's last errors.
 
 The server keeps chat sessions in one SQLite file, `HAIKU_LOVE_SESSIONS`
 (`sessions.db` in the working directory by default): `GET/POST /api/sessions`,

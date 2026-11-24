@@ -130,7 +130,7 @@ describe("ChatPage", () => {
 
 		await screen.findByRole("button", { name: "+" });
 		expect(screen.getByLabelText("Stop")).toBeTruthy();
-		expect(screen.getByText("Built the app")).toBeTruthy();
+		expect(screen.getByText("Changed the app")).toBeTruthy();
 		held.open();
 		await screen.findByLabelText("Send");
 	});
@@ -150,6 +150,23 @@ describe("ChatPage", () => {
 		await screen.findByLabelText("Send");
 
 		expect(state()).toEqual({ count: 1 });
+	});
+
+	test("opens an edited app with its own initial data", async () => {
+		backend.add();
+		backend.runs.push(buildRun(COUNTER, "Here it is."));
+		const edited = { ...COUNTER, data: { count: 5 } };
+		backend.runs.push(buildRun(edited, "It starts at 5."));
+		page();
+		await ready();
+		send("A counter.");
+		fireEvent.click(await screen.findByRole("button", { name: "+" }));
+		await waitFor(() => expect(state()).toEqual({ count: 1 }));
+		await screen.findByLabelText("Send");
+
+		send("Start at 5.");
+
+		await waitFor(() => expect(state()).toEqual({ count: 5 }));
 	});
 
 	test("gives a stopped message back when the run was not stored", async () => {

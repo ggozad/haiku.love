@@ -19,8 +19,8 @@ test("shows the reasoning and a build still running while live", () => {
 						id: "c1",
 						type: "function",
 						function: {
-							name: "build_app",
-							arguments: '{"description": "A counter."}',
+							name: "change_app",
+							arguments: '{"request": "A counter."}',
 						},
 					},
 				},

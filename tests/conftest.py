@@ -32,8 +32,10 @@ def vcr_config() -> dict[str, list[str]]:
 Output = Literal["tool", "native", "express"]
 # A builder's reply: an App as the route writes it, or raw text.
 BuilderReply = dict[str, Any] | str
-# A chat turn: a text reply, or the descriptions of build_app calls in one response.
-ChatTurn = str | list[str]
+# A change_app call in a chat turn: its request, or ("start over", request).
+ChatCall = str | tuple[Literal["start over"], str]
+# A chat turn: a text reply, or the change_app calls of one response.
+ChatTurn = str | list[ChatCall]
 Scripted = tuple[FunctionModel, list[list[ModelMessage]]]
 
 
@@ -64,6 +66,12 @@ def builder_replying() -> Callable[..., Scripted]:
     return make
 
 
+def tool_call(call: ChatCall) -> tuple[str, dict[str, Any]]:
+    if isinstance(call, str):
+        return "change_app", {"request": call}
+    return "change_app", {"request": call[1], "start_over": True}
+
+
 @pytest.fixture
 def chat_replying() -> Callable[..., Scripted]:
     """A chat model taking each turn in order, streamed or not, and the messages it saw."""
@@ -78,8 +86,8 @@ def chat_replying() -> Callable[..., Scripted]:
                 return ModelResponse(parts=[TextPart(turn)])
             return ModelResponse(
                 parts=[
-                    ToolCallPart("build_app", {"description": d}, tool_call_id=f"b{i}")
-                    for i, d in enumerate(turn)
+                    ToolCallPart(*tool_call(c), tool_call_id=f"b{i}")
+                    for i, c in enumerate(turn)
                 ]
             )
 
@@ -91,11 +99,10 @@ def chat_replying() -> Callable[..., Scripted]:
             if isinstance(turn, str):
                 yield turn
                 return
+            calls = (tool_call(c) for c in turn)
             yield {
-                i: DeltaToolCall(
-                    "build_app", json.dumps({"description": d}), tool_call_id=f"b{i}"
-                )
-                for i, d in enumerate(turn)
+                i: DeltaToolCall(name, json.dumps(args), tool_call_id=f"b{i}")
+                for i, (name, args) in enumerate(calls)
             }
 
         return FunctionModel(respond, stream_function=stream), seen

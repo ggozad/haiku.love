@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/collapsible";
 import { activitySummary, callDescription, type Step } from "@/lib/chat";
 
-// One stretch of reasoning and builds: open while it is the live end of a
+// One stretch of reasoning and changes: open while it is the live end of a
 // running reply, folded to a summary line once it is done.
 export function Activity({
 	steps,

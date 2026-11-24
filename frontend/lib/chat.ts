@@ -52,17 +52,17 @@ export function segments(messages: Message[]): Segment[] {
 	return out;
 }
 
-/** One line for an activity: the builds it ran. */
+/** One line for an activity: the changes it made to the app. */
 export function activitySummary(steps: Step[]): string {
-	const builds = steps.filter((s) => s.kind === "call").length;
-	if (builds === 0) return "Reasoning";
-	return builds === 1 ? "Built the app" : `${builds} builds`;
+	const changes = steps.filter((s) => s.kind === "call").length;
+	if (changes === 0) return "Reasoning";
+	return changes === 1 ? "Changed the app" : `${changes} changes`;
 }
 
-/** What a build_app call asked for, or its raw arguments while they still stream. */
+/** What a change_app call asked for, or its raw arguments while they still stream. */
 export function callDescription(call: ToolCall): string {
 	try {
-		return String(JSON.parse(call.function.arguments).description);
+		return String(JSON.parse(call.function.arguments).request);
 	} catch {
 		return call.function.arguments;
 	}

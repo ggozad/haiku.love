@@ -25,6 +25,7 @@ from haiku.love.app import App, validation_errors
 from haiku.love.builder import EXAMPLE, builder, chat_model
 from haiku.love.chat import ChatDeps, chat_agent
 from haiku.love.config import load_config
+from haiku.love.express import to_reply
 from haiku.love.server import create_app, main, start_turn, with_keepalive
 from haiku.love.sessions import Sessions
 
@@ -175,6 +176,22 @@ def test_a_later_turn_takes_the_history_and_state_from_the_store(
     assert user_prompts(said[2]) == ["A todo list.", "What does it do?"]
     assert snapshots(got) == [{"app": EXAMPLE}]
     assert client.get(f"/api/sessions/{session}").json()["runs"] == ["r1", "r2"]
+
+
+def test_a_later_turn_edits_the_stored_app_in_the_routes_format(
+    client_for: Any, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, _ = chat_replying(["A todo list."], "Built.", ["Keep the draft."], "Changed.")
+    build, built = builder_replying("express", EXAMPLE, DRAFTED)
+    client = client_for(talk, build, "express")
+    session = new_session(client)
+    events(client, run_input(session, "A todo list."))
+    stored = client.get(f"/api/sessions/{session}").json()["messages"]
+
+    got = events(client, run_input(session, "Keep the draft.", stored, "r2"))
+
+    assert to_reply(EXAMPLE) in user_prompts(built[1])[0]
+    assert snapshots(got)[-1] == {"app": DRAFTED}
 
 
 def test_a_quiet_run_keeps_its_stream_alive(tmp_path: Path, chat_replying: Any) -> None:

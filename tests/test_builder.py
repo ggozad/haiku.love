@@ -1,5 +1,7 @@
 import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 from typing import Any
 
 import pytest
@@ -26,6 +28,7 @@ from haiku.love.builder import (
     catalog_guidelines,
     chat_model,
 )
+from haiku.love.chat import ChatDeps, chat_agent
 from haiku.love.config import ModelConfig, load_config
 
 ROOT = Path(__file__).parent.parent
@@ -75,6 +78,57 @@ def test_chat_model_never_sends_a_key_from_the_environment(
     model = chat_model(ModelConfig(model="m", base_url="http://localhost:1/v1"))
 
     assert model.client.api_key != "sk-from-the-environment"
+
+
+async def test_chat_model_sends_the_chat_one_system_message(
+    pool: AsyncMonty, allow_model_requests: None
+) -> None:
+    sent: list[dict[str, Any]] = []
+
+    class Server(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            sent.append(
+                json.loads(self.rfile.read(int(self.headers["content-length"])))
+            )
+            reply = {
+                "id": "c",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "m",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": "Hello."},
+                    }
+                ],
+            }
+            body = json.dumps(reply).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Server) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        port = server.server_address[1]
+        model = chat_model(
+            ModelConfig(model="m", base_url=f"http://127.0.0.1:{port}/v1")
+        )
+        async with chat_agent(model) as agent:
+            await agent.run(
+                "A counter.", deps=ChatDeps(pool=pool, builder=builder(model))
+            )
+        server.shutdown()
+
+    [request] = sent
+    roles = [message["role"] for message in request["messages"]]
+    assert roles == ["system", "user"]
+    assert "There is no app yet." in request["messages"][0]["content"]
 
 
 def test_chat_model_without_settings_has_none():

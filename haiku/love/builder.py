@@ -1,5 +1,5 @@
 import json
-from typing import Literal
+from typing import Any, Literal
 
 from a2ui.inference_formats.express.prompt_generator import ExpressPromptGenerator
 from pydantic import ValidationError
@@ -154,8 +154,12 @@ def chat_model(config: ModelConfig) -> OpenAIChatModel:
         config.model,
         # The servers take no key. An explicit one keeps OPENAI_API_KEY from reaching them.
         provider=OpenAIProvider(base_url=config.base_url, api_key="none"),
-        # vLLM answers a strict tool with a grammar that leaves optional arguments unwritten.
-        profile=OpenAIModelProfile(openai_supports_strict_tool_definition=False),
+        # vLLM answers a strict tool with a grammar that leaves optional arguments unwritten,
+        # and Qwen's chat template there refuses a second system message.
+        profile=OpenAIModelProfile(
+            openai_supports_strict_tool_definition=False,
+            openai_chat_supports_multiple_system_messages=False,
+        ),
         settings=settings or None,
     )
 
@@ -197,6 +201,14 @@ def prompt(description: str, grants: list[HostFunction]) -> str:
         else "No host functions are available."
     )
     return f"{description}\n\n{functions}"
+
+
+def edit_description(
+    app: dict[str, Any], request: str, output: Literal["tool", "native", "express"]
+) -> str:
+    """A builder's description of a change: the app as the route writes it, then the change."""
+    current = to_reply(app) if output == "express" else json.dumps(app)
+    return f"The app as it is now:\n{current}\n\nChange it: {request}\nReply with the whole changed app."
 
 
 def retry_text(part: ToolReturnPart | RetryFeedbackPart) -> str:

@@ -171,7 +171,7 @@ def create_app(
         except ValidationError as error:
             return PlainTextResponse(str(error), status_code=422)
         accept = request.headers.get("accept")
-        deps = ChatDeps(pool=holder["pool"], builder=maker)
+        deps = ChatDeps(pool=holder["pool"], builder=maker, output=output)
         adapter, events = await start_turn(
             request.app.state.sessions, talker, deps, run_input, accept
         )

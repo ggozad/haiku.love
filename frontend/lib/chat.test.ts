@@ -12,17 +12,22 @@ import {
 	toolResults,
 } from "./chat";
 
-const call = (id: string, args = '{"description": "A counter."}') => ({
+const call = (id: string, args = '{"request": "A counter."}') => ({
 	id,
 	type: "function" as const,
-	function: { name: "build_app", arguments: args },
+	function: { name: "change_app", arguments: args },
 });
 
 const CONVERSATION: Message[] = [
 	{ id: "u1", role: "user", content: "A counter." },
 	{ id: "r1", role: "reasoning", content: "Thinking." },
 	{ id: "a1", role: "assistant", toolCalls: [call("c1")] },
-	{ id: "t1", role: "tool", toolCallId: "c1", content: "Built the app." },
+	{
+		id: "t1",
+		role: "tool",
+		toolCallId: "c1",
+		content: "The app is on screen.",
+	},
 	{ id: "a2", role: "assistant", content: "Here it is." },
 	{ id: "u2", role: "user", content: [{ type: "text", text: "Thanks." }] },
 ];
@@ -44,7 +49,7 @@ describe("segments", () => {
 	});
 
 	test("reads each call's result and each message's text", () => {
-		expect(toolResults(CONVERSATION).get("c1")).toBe("Built the app.");
+		expect(toolResults(CONVERSATION).get("c1")).toBe("The app is on screen.");
 		expect(textOf(CONVERSATION[5])).toBe("");
 	});
 });
@@ -55,20 +60,20 @@ describe("activitySummary", () => {
 
 	test.each([
 		[[reasoning], "Reasoning"],
-		[[reasoning, build], "Built the app"],
-		[[build, build], "2 builds"],
+		[[reasoning, build], "Changed the app"],
+		[[build, build], "2 changes"],
 	])("summarises %#", (steps, summary) => {
 		expect(activitySummary(steps as Step[])).toBe(summary);
 	});
 });
 
 describe("callDescription", () => {
-	test("is the description the call asked for", () => {
+	test("is the request the call made", () => {
 		expect(callDescription(call("c1"))).toBe("A counter.");
 	});
 
 	test("is the raw arguments while they still stream", () => {
-		expect(callDescription(call("c1", '{"descr'))).toBe('{"descr');
+		expect(callDescription(call("c1", '{"requ'))).toBe('{"requ');
 	});
 });
 

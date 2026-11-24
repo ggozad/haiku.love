@@ -1,19 +1,34 @@
 interactions:
 - request:
     body: '{"model":"qwen3.8:latest","stream":true,"messages":[{"role":"system","content":"You
-      help the user make a small app: an interface, its data and its logic, running
-      in their browser. The apps cannot reach the network, files or a language model.\n\n-
-      When the user''s message says what the app must do, call build_app straight
-      away. Ask one short question only when you cannot tell what the app should do.\n-
-      build_app''s description is the whole app: what it shows, what the user can
-      enter, each button and what it does to the data. A build replaces the app on
-      screen, so the description holds everything the app should still do.\n- After
-      a build, say in a sentence or two what the app does. Never show its JSON or
-      its code.\n- When build_app fails it says why. Call it once more with a clearer
-      description, or tell the user what went wrong."},{"role":"user","content":"A
-      counter with buttons to add and subtract one."}],"stream_options":{"include_usage":true},"tool_choice":"auto","tools":[{"type":"function","function":{"name":"build_app","description":"Build
-      the app the description asks for, and show it to the user in place of any app
-      on screen.","parameters":{"additionalProperties":false,"properties":{"description":{"type":"string"}},"required":["description"],"type":"object"}}}],"reasoning_effort":"low"}'
+      help the user make a small app that runs in their browser. Know what an app
+      can be before you promise anything:\n\n- Its screen is made only of these components:
+      Text, Image, Icon, Video, AudioPlayer, Row, Column, List, Card, Tabs, Modal,
+      Divider, Button, TextField, CheckBox, ChoicePicker, Slider, DateTimeInput. Rows,
+      columns, lists, cards, tabs and modals lay it out. There are no colors, fonts,
+      shadows, gradients, animations or other styles beyond what the components offer.\n-
+      Its logic is Python that runs when the user presses a button, and changes the
+      app''s data. Nothing runs on a timer, a key press, hover or while typing, and
+      there is no drag and drop.\n- It has no JavaScript, and cannot reach the network,
+      files or a language model.\n\nHow to work:\n- The session has one app. change_app
+      changes it, and the first change makes it.\n- When the user''s message says
+      what the app must do, call change_app straight away. Ask one short question
+      only when you cannot tell what the app should do.\n- When the user asks for
+      something an app cannot do, say so in a sentence and build the nearest thing
+      it can, e.g. up and down buttons to reorder a list.\n- With no app yet, change_app''s
+      request is the whole app: what it shows, what the user can enter, each button
+      and what it does to the data. With an app on screen, the request is only the
+      change, e.g. \"Add a button that sets the count back to 0.\" Leave styling out.\n-
+      When the user wants something that keeps nothing of the app on screen, e.g.
+      a quiz in place of a counter, set start_over and make the request the whole
+      new app.\n- After a change, say in a sentence or two what the app does. Never
+      show its JSON or its code.\n- When change_app fails it says why. Call it once
+      more with a clearer request, or tell the user what went wrong."},{"role":"system","content":"There
+      is no app yet."},{"role":"user","content":"A counter with buttons to add and
+      subtract one."}],"stream_options":{"include_usage":true},"tool_choice":"auto","tools":[{"type":"function","function":{"name":"change_app","description":"Make
+      or change the session''s app as the request asks, and show it to the user.","parameters":{"additionalProperties":false,"properties":{"request":{"description":"With
+      no app, the whole app. With one, only the change.","type":"string"},"start_over":{"default":false,"description":"Build
+      from the request alone, dropping the app on screen.","type":"boolean"}},"required":["request"],"type":"object"}}}],"reasoning_effort":"low"}'
     headers:
       accept:
       - application/json
@@ -22,7 +37,7 @@ interactions:
       connection:
       - keep-alive
       content-length:
-      - '1309'
+      - '2577'
       content-type:
       - application/json
       host:
@@ -51,44 +66,42 @@ interactions:
     uri: http://ollama-box:11434/v1/chat/completions
   response:
     body:
-      string: "data: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"The\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        user\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        wants\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        a\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        simple\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        counter\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        app\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        with\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        increment\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        and\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        decrement\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        buttons\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\".\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        This\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        is\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        straightforward\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        -\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        I\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"'ll\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        build\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        it\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        right\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        away\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\".\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"call_cbhvqaai\",\"index\":0,\"type\":\"function\",\"function\":{\"name\":\"build_app\",\"arguments\":\"{\\\"description\\\":\\\"A
-        simple counter app. It displays a large number in the center (starting at
-        0). Below the number are two buttons: a minus button labeled \\\\\\\"\u2212\\\\\\\"
-        that subtracts one from the count, and a plus button labeled \\\\\\\"+\\\\\\\"
-        that adds one to the count. The number updates instantly on each click. Styling
-        is clean and minimal with a large, readable number.\\\"}\"}}]},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata:
-        {\"id\":\"chatcmpl-599\",\"object\":\"chat.completion.chunk\",\"created\":1795437595,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[],\"usage\":{\"prompt_tokens\":498,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens\":128,\"total_tokens\":626},\"timings\":{\"prompt_n\":498,\"prompt_ms\":589,\"prompt_per_token_ms\":1.1827309236947792,\"prompt_per_second\":845.5008488964346,\"predicted_n\":128,\"predicted_ms\":4029,\"predicted_per_token_ms\":31.4765625,\"predicted_per_second\":31.769669893273765}}\n\ndata:
+      string: "data: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"The\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        user\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        wants\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        a\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        simple\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        counter\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        app\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        with\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        add\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        and\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        subtract\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        buttons\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\".\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        This\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        is\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        straightforward\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        -\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        a\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        counter\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        display\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        and\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        two\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        buttons\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\".\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"tool_calls\":[{\"id\":\"call_3cvpjqk6\",\"index\":0,\"type\":\"function\",\"function\":{\"name\":\"change_app\",\"arguments\":\"{\\\"request\\\":\\\"A
+        counter app. It shows a large text displaying the current count (starting
+        at 0). Below it, a row with two buttons: a \\\\\\\"\u22121\\\\\\\" button
+        that subtracts 1 from the count, and a \\\\\\\"+1\\\\\\\" button that adds
+        1 to the count.\\\"}\"}}]},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata:
+        {\"id\":\"chatcmpl-111\",\"object\":\"chat.completion.chunk\",\"created\":1795509745,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[],\"usage\":{\"prompt_tokens\":813,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens\":109,\"total_tokens\":922},\"timings\":{\"prompt_n\":813,\"prompt_ms\":1860,\"prompt_per_token_ms\":2.2878228782287824,\"prompt_per_second\":437.0967741935484,\"predicted_n\":109,\"predicted_ms\":3135,\"predicted_per_token_ms\":28.761467889908257,\"predicted_per_second\":34.76874003189793}}\n\ndata:
         [DONE]\n\n"
     headers:
       content-type:
       - text/event-stream
       date:
-      - Mon, 23 Nov 2026 12:39:55 GMT
+      - Tue, 24 Nov 2026 08:42:25 GMT
       transfer-encoding:
       - chunked
     status:
@@ -553,11 +566,10 @@ interactions:
       {\\\"$ref\\\": \\\"#/functions/formatDate\\\"}, {\\\"$ref\\\": \\\"#/functions/pluralize\\\"},
       {\\\"$ref\\\": \\\"#/functions/openUrl\\\"}, {\\\"$ref\\\": \\\"#/functions/and\\\"},
       {\\\"$ref\\\": \\\"#/functions/or\\\"}, {\\\"$ref\\\": \\\"#/functions/not\\\"}]}}}\"},{\"role\":\"user\",\"content\":\"A
-      simple counter app. It displays a large number in the center (starting at 0).
-      Below the number are two buttons: a minus button labeled \\\"\u2212\\\" that
-      subtracts one from the count, and a plus button labeled \\\"+\\\" that adds
-      one to the count. The number updates instantly on each click. Styling is clean
-      and minimal with a large, readable number.\\n\\nNo host functions are available.\"}],\"tool_choice\":\"required\",\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"final_result\",\"description\":\"An
+      counter app. It shows a large text displaying the current count (starting at
+      0). Below it, a row with two buttons: a \\\"\u22121\\\" button that subtracts
+      1 from the count, and a \\\"+1\\\" button that adds 1 to the count.\\n\\nNo
+      host functions are available.\"}],\"tool_choice\":\"required\",\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"final_result\",\"description\":\"An
       app: its initial data model, one A2UI surface, and a Monty handler per action.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"data\":{\"additionalProperties\":true,\"type\":\"object\",\"properties\":{}},\"components\":{\"items\":{\"additionalProperties\":true,\"type\":\"object\",\"properties\":{}},\"type\":\"array\"},\"handlers\":{\"additionalProperties\":{\"type\":\"string\"},\"type\":\"object\",\"properties\":{}}},\"required\":[\"data\",\"components\",\"handlers\"],\"type\":\"object\"}}}],\"reasoning_effort\":\"low\"}"
     headers:
       accept:
@@ -567,7 +579,7 @@ interactions:
       connection:
       - keep-alive
       content-length:
-      - '33823'
+      - '33693'
       content-type:
       - application/json
       host:
@@ -596,45 +608,26 @@ interactions:
     uri: http://ollama-box:11434/v1/chat/completions
   response:
     body:
-      string: "{\"id\":\"chatcmpl-778\",\"object\":\"chat.completion\",\"created\":1795437642,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"The
-        user wants a simple counter app with:\\n1. A large number displayed in the
-        center (starting at 0)\\n2. Two buttons below: minus (\u2212) and plus (+)\\n3.
-        Clean, minimal styling\\n\\nLet me design this:\\n\\nData model:\\n- `count`:
-        0 (the starting value)\\n\\nComponents:\\n- root: Column with children: number
-        display, button row\\n- number: Text component bound to `/count`\\n- buttons_row:
-        Row with two buttons\\n- minus_label: Text \\\"\u2212\\\"\\n- minus_btn: Button
-        with action \\\"decrement\\\"\\n- plus_label: Text \\\"+\\\"\\n- plus_btn:
-        Button with action \\\"increment\\\"\\n\\nHandlers:\\n- decrement: subtract
-        1 from count\\n- increment: add 1 to count\\n\\nLet me structure the components
-        properly. The number should be large and centered. I'll use a Column with
-        justify center for the overall layout, and a Row for the buttons.\\n\\nFor
-        the \\\"large\\\" number, I can use the Text component with variant \\\"body\\\"
-        - actually there's no \\\"large\\\" variant in the catalog. The variants are
-        \\\"caption\\\" and \\\"body\\\". I'll use \\\"body\\\" since there's no \\\"large\\\"
-        option. The styling hint says \\\"large, readable number\\\" but the catalog
-        only offers \\\"caption\\\" and \\\"body\\\". I'll use \\\"body\\\".\\n\\nLet
-        me lay it out:\\n- root: Column, justify: \\\"center\\\", children: [\\\"number\\\",
-        \\\"buttons_row\\\"]\\n- number: Text, text bound to formatString of /count
-        (or just @path)\\n- buttons_row: Row, justify: \\\"center\\\", children: [\\\"minus_btn\\\",
-        \\\"plus_btn\\\"]\\n- minus_label: Text \\\"\u2212\\\"\\n- minus_btn: Button,
-        child: minus_label, action: decrement\\n- plus_label: Text \\\"+\\\"\\n- plus_btn:
-        Button, child: plus_label, action: increment\\n\\nFor the text display of
-        the number, I should use `{\\\"@path\\\": \\\"/count\\\"}` - but wait, Text
-        expects a DynamicString. Let me check if I can bind a number directly. Looking
-        at the catalog, `text` is a DynamicString. I should use formatString to convert
-        the number to a string, or just use the path binding directly since A2UI likely
-        handles type coercion.\\n\\nActually, looking at the example, they use `{\\\"@path\\\":
-        \\\"/title\\\"}` for text. I'll do the same with `{\\\"@path\\\": \\\"/count\\\"}`.
-        The renderer should handle the conversion from number to string.\\n\\nLet
-        me finalize the structure.\",\"tool_calls\":[{\"id\":\"call_vzumyc97\",\"index\":0,\"type\":\"function\",\"function\":{\"name\":\"final_result\",\"arguments\":\"{\\\"data\\\":{\\\"count\\\":0},\\\"components\\\":[{\\\"align\\\":\\\"center\\\",\\\"children\\\":[\\\"number\\\",\\\"buttons_row\\\"],\\\"component\\\":\\\"Column\\\",\\\"id\\\":\\\"root\\\",\\\"justify\\\":\\\"center\\\"},{\\\"component\\\":\\\"Text\\\",\\\"id\\\":\\\"number\\\",\\\"text\\\":{\\\"@path\\\":\\\"/count\\\"},\\\"variant\\\":\\\"body\\\",\\\"weight\\\":1},{\\\"align\\\":\\\"center\\\",\\\"children\\\":[\\\"minus_btn\\\",\\\"plus_btn\\\"],\\\"component\\\":\\\"Row\\\",\\\"id\\\":\\\"buttons_row\\\",\\\"justify\\\":\\\"center\\\"},{\\\"component\\\":\\\"Text\\\",\\\"id\\\":\\\"minus_label\\\",\\\"text\\\":\\\"\u2212\\\"},{\\\"action\\\":{\\\"event\\\":{\\\"name\\\":\\\"decrement\\\"}},\\\"child\\\":\\\"minus_label\\\",\\\"component\\\":\\\"Button\\\",\\\"id\\\":\\\"minus_btn\\\"},{\\\"component\\\":\\\"Text\\\",\\\"id\\\":\\\"plus_label\\\",\\\"text\\\":\\\"+\\\"},{\\\"action\\\":{\\\"event\\\":{\\\"name\\\":\\\"increment\\\"}},\\\"child\\\":\\\"plus_label\\\",\\\"component\\\":\\\"Button\\\",\\\"id\\\":\\\"plus_btn\\\",\\\"variant\\\":\\\"primary\\\"}],\\\"handlers\\\":{\\\"decrement\\\":\\\"def
+      string: "{\"id\":\"chatcmpl-265\",\"object\":\"chat.completion\",\"created\":1795509777,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"The
+        user wants a simple counter app with:\\n1. A large text displaying the current
+        count (starting at 0)\\n2. Below it, a row with two buttons: \\\"\u22121\\\"
+        and \\\"+1\\\"\\n\\nLet me build this:\\n\\nData: `{\\\"count\\\": 0}`\\n\\nComponents:\\n-
+        root: Column containing the count text and the button row\\n- count_text:
+        Text displaying the count (large - I'll use weight or variant, but the catalog
+        doesn't have a \\\"large\\\" variant for Text. I'll just use the default)\\n-
+        button_row: Row with two buttons\\n- minus_label: Text \\\"\u22121\\\"\\n-
+        minus_btn: Button with action to decrement\\n- plus_label: Text \\\"+1\\\"\\n-
+        plus_btn: Button with action to increment\\n\\nHandlers:\\n- \\\"decrement\\\":
+        subtract 1 from count\\n- \\\"increment\\\": add 1 to count\\n\\nLet me structure
+        this properly.\",\"tool_calls\":[{\"id\":\"call_u0cnni1q\",\"index\":0,\"type\":\"function\",\"function\":{\"name\":\"final_result\",\"arguments\":\"{\\\"data\\\":{\\\"count\\\":0},\\\"components\\\":[{\\\"children\\\":[\\\"count_text\\\",\\\"button_row\\\"],\\\"component\\\":\\\"Column\\\",\\\"id\\\":\\\"root\\\"},{\\\"component\\\":\\\"Text\\\",\\\"id\\\":\\\"count_text\\\",\\\"text\\\":{\\\"@call\\\":\\\"formatString\\\",\\\"args\\\":{\\\"value\\\":\\\"${/count}\\\"}}},{\\\"children\\\":[\\\"minus_btn\\\",\\\"plus_btn\\\"],\\\"component\\\":\\\"Row\\\",\\\"id\\\":\\\"button_row\\\",\\\"justify\\\":\\\"center\\\"},{\\\"component\\\":\\\"Text\\\",\\\"id\\\":\\\"minus_label\\\",\\\"text\\\":\\\"\u22121\\\"},{\\\"action\\\":{\\\"event\\\":{\\\"context\\\":{},\\\"name\\\":\\\"decrement\\\"}},\\\"child\\\":\\\"minus_label\\\",\\\"component\\\":\\\"Button\\\",\\\"id\\\":\\\"minus_btn\\\"},{\\\"component\\\":\\\"Text\\\",\\\"id\\\":\\\"plus_label\\\",\\\"text\\\":\\\"+1\\\"},{\\\"action\\\":{\\\"event\\\":{\\\"context\\\":{},\\\"name\\\":\\\"increment\\\"}},\\\"child\\\":\\\"plus_label\\\",\\\"component\\\":\\\"Button\\\",\\\"id\\\":\\\"plus_btn\\\"}],\\\"handlers\\\":{\\\"decrement\\\":\\\"def
         handle(state, event):\\\\n    return {**state, \\\\\\\"count\\\\\\\": state[\\\\\\\"count\\\\\\\"]
-        - 1}\\\",\\\"increment\\\":\\\"def handle(state, event):\\\\n    return {**state,
-        \\\\\\\"count\\\\\\\": state[\\\\\\\"count\\\\\\\"] + 1}\\\"}}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":8574,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens\":874,\"total_tokens\":9448}}\n"
+        - 1}\\\\n\\\",\\\"increment\\\":\\\"def handle(state, event):\\\\n    return
+        {**state, \\\\\\\"count\\\\\\\": state[\\\\\\\"count\\\\\\\"] + 1}\\\\n\\\"}}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":8556,\"prompt_tokens_details\":{\"cached_tokens\":0},\"completion_tokens\":523,\"total_tokens\":9079}}\n"
     headers:
       content-type:
       - application/json
       date:
-      - Mon, 23 Nov 2026 12:40:43 GMT
+      - Tue, 24 Nov 2026 08:42:57 GMT
       transfer-encoding:
       - chunked
     status:
@@ -642,27 +635,42 @@ interactions:
       message: OK
 - request:
     body: "{\"model\":\"qwen3.8:latest\",\"stream\":true,\"messages\":[{\"role\":\"system\",\"content\":\"You
-      help the user make a small app: an interface, its data and its logic, running
-      in their browser. The apps cannot reach the network, files or a language model.\\n\\n-
-      When the user's message says what the app must do, call build_app straight away.
+      help the user make a small app that runs in their browser. Know what an app
+      can be before you promise anything:\\n\\n- Its screen is made only of these
+      components: Text, Image, Icon, Video, AudioPlayer, Row, Column, List, Card,
+      Tabs, Modal, Divider, Button, TextField, CheckBox, ChoicePicker, Slider, DateTimeInput.
+      Rows, columns, lists, cards, tabs and modals lay it out. There are no colors,
+      fonts, shadows, gradients, animations or other styles beyond what the components
+      offer.\\n- Its logic is Python that runs when the user presses a button, and
+      changes the app's data. Nothing runs on a timer, a key press, hover or while
+      typing, and there is no drag and drop.\\n- It has no JavaScript, and cannot
+      reach the network, files or a language model.\\n\\nHow to work:\\n- The session
+      has one app. change_app changes it, and the first change makes it.\\n- When
+      the user's message says what the app must do, call change_app straight away.
       Ask one short question only when you cannot tell what the app should do.\\n-
-      build_app's description is the whole app: what it shows, what the user can enter,
-      each button and what it does to the data. A build replaces the app on screen,
-      so the description holds everything the app should still do.\\n- After a build,
-      say in a sentence or two what the app does. Never show its JSON or its code.\\n-
-      When build_app fails it says why. Call it once more with a clearer description,
-      or tell the user what went wrong.\"},{\"role\":\"user\",\"content\":\"A counter
-      with buttons to add and subtract one.\"},{\"role\":\"assistant\",\"reasoning\":\"The
-      user wants a simple counter app with increment and decrement buttons. This is
-      straightforward - I'll build it right away.\",\"content\":null,\"tool_calls\":[{\"id\":\"call_cbhvqaai\",\"type\":\"function\",\"function\":{\"name\":\"build_app\",\"arguments\":\"{\\\"description\\\":\\\"A
-      simple counter app. It displays a large number in the center (starting at 0).
-      Below the number are two buttons: a minus button labeled \\\\\\\"\u2212\\\\\\\"
-      that subtracts one from the count, and a plus button labeled \\\\\\\"+\\\\\\\"
-      that adds one to the count. The number updates instantly on each click. Styling
-      is clean and minimal with a large, readable number.\\\"}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_cbhvqaai\",\"content\":\"Built
-      the app. Its actions: decrement, increment. Its data: count.\"}],\"stream_options\":{\"include_usage\":true},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"build_app\",\"description\":\"Build
-      the app the description asks for, and show it to the user in place of any app
-      on screen.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"description\":{\"type\":\"string\"}},\"required\":[\"description\"],\"type\":\"object\"}}}],\"reasoning_effort\":\"low\"}"
+      When the user asks for something an app cannot do, say so in a sentence and
+      build the nearest thing it can, e.g. up and down buttons to reorder a list.\\n-
+      With no app yet, change_app's request is the whole app: what it shows, what
+      the user can enter, each button and what it does to the data. With an app on
+      screen, the request is only the change, e.g. \\\"Add a button that sets the
+      count back to 0.\\\" Leave styling out.\\n- When the user wants something that
+      keeps nothing of the app on screen, e.g. a quiz in place of a counter, set start_over
+      and make the request the whole new app.\\n- After a change, say in a sentence
+      or two what the app does. Never show its JSON or its code.\\n- When change_app
+      fails it says why. Call it once more with a clearer request, or tell the user
+      what went wrong.\"},{\"role\":\"system\",\"content\":\"The app on screen. Its
+      actions: decrement, increment. Its data: count.\"},{\"role\":\"user\",\"content\":\"A
+      counter with buttons to add and subtract one.\"},{\"role\":\"assistant\",\"reasoning\":\"The
+      user wants a simple counter app with add and subtract buttons. This is straightforward
+      - a counter display and two buttons.\",\"content\":null,\"tool_calls\":[{\"id\":\"call_3cvpjqk6\",\"type\":\"function\",\"function\":{\"name\":\"change_app\",\"arguments\":\"{\\\"request\\\":\\\"A
+      counter app. It shows a large text displaying the current count (starting at
+      0). Below it, a row with two buttons: a \\\\\\\"\u22121\\\\\\\" button that
+      subtracts 1 from the count, and a \\\\\\\"+1\\\\\\\" button that adds 1 to the
+      count.\\\"}\"}}]},{\"role\":\"tool\",\"tool_call_id\":\"call_3cvpjqk6\",\"content\":\"The
+      app is on screen. Its actions: decrement, increment. Its data: count.\"}],\"stream_options\":{\"include_usage\":true},\"tool_choice\":\"auto\",\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"change_app\",\"description\":\"Make
+      or change the session's app as the request asks, and show it to the user.\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"request\":{\"description\":\"With
+      no app, the whole app. With one, only the change.\",\"type\":\"string\"},\"start_over\":{\"default\":false,\"description\":\"Build
+      from the request alone, dropping the app on screen.\",\"type\":\"boolean\"}},\"required\":[\"request\"],\"type\":\"object\"}}}],\"reasoning_effort\":\"low\"}"
     headers:
       accept:
       - application/json
@@ -671,7 +679,7 @@ interactions:
       connection:
       - keep-alive
       content-length:
-      - '2087'
+      - '3281'
       content-type:
       - application/json
       host:
@@ -700,61 +708,58 @@ interactions:
     uri: http://ollama-box:11434/v1/chat/completions
   response:
     body:
-      string: "data: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"The\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        app\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        has\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        been\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        built\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        successfully\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\".\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        I\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"'ll\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        briefly\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        describe\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        what\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        it\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
-        does\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\".\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Your\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        counter\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        app\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        is\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        ready\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        It\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        starts\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        at\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        0\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\",\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        with\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        a\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        **\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u2212\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"**\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        button\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        to\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        decrement\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        and\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        a\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        **+\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"**\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        button\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        to\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        increment\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        by\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        one\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        on\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        each\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
-        click\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"},\"finish_reason\":null}]}\n\ndata:
-        {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata:
-        {\"id\":\"chatcmpl-687\",\"object\":\"chat.completion.chunk\",\"created\":1795437643,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[],\"usage\":{\"prompt_tokens\":657,\"prompt_tokens_details\":{\"cached_tokens\":625},\"completion_tokens\":52,\"total_tokens\":709},\"timings\":{\"prompt_n\":657,\"prompt_ms\":462,\"prompt_per_token_ms\":0.7031963470319634,\"prompt_per_second\":1422.077922077922,\"predicted_n\":52,\"predicted_ms\":1963,\"predicted_per_token_ms\":37.75,\"predicted_per_second\":26.490066225165563}}\n\ndata:
+      string: "data: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"The\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        app\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        was\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        created\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        successfully\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\".\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        I\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"'ll\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        describe\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        it\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\"
+        briefly\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"reasoning\":\".\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"The\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        counter\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        is\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        up\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        and\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        running\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        It\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        starts\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        at\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        0\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\",\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        and\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        you\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        can\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        tap\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        **\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\u2212\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"1\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"**\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        to\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        subtract\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        or\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        **+\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"1\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"**\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        to\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        add\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        to\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        the\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"
+        count\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\".\"},\"finish_reason\":null}]}\n\ndata:
+        {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata:
+        {\"id\":\"chatcmpl-899\",\"object\":\"chat.completion.chunk\",\"created\":1795509779,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[],\"usage\":{\"prompt_tokens\":966,\"prompt_tokens_details\":{\"cached_tokens\":301},\"completion_tokens\":49,\"total_tokens\":1015},\"timings\":{\"prompt_n\":966,\"prompt_ms\":827,\"prompt_per_token_ms\":0.8561076604554866,\"prompt_per_second\":1168.0773881499395,\"predicted_n\":49,\"predicted_ms\":1562,\"predicted_per_token_ms\":31.877551020408163,\"predicted_per_second\":31.370038412291933}}\n\ndata:
         [DONE]\n\n"
     headers:
       content-type:
       - text/event-stream
       date:
-      - Mon, 23 Nov 2026 12:40:43 GMT
+      - Tue, 24 Nov 2026 08:42:59 GMT
       transfer-encoding:
       - chunked
     status:

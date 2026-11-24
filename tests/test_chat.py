@@ -11,6 +11,7 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
+    TextPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
@@ -19,8 +20,9 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_monty import AsyncMonty
 
 from haiku.love.app import CATALOG
-from haiku.love.builder import EXAMPLE, builder, prompt, rejection
+from haiku.love.builder import EXAMPLE, builder, edit_description, prompt, rejection
 from haiku.love.chat import INSTRUCTIONS, ChatDeps, chat_agent
+from haiku.love.express import to_reply
 
 Output = Literal["tool", "native", "express"]
 ROUTES: list[Output] = ["tool", "native", "express"]
@@ -65,8 +67,14 @@ async def chat(
     build_model: FunctionModel,
     output: Output = "tool",
     retries: int = 3,
+    state: dict[str, Any] | None = None,
 ) -> tuple[str, ChatDeps]:
-    deps = ChatDeps(pool=pool, builder=builder(build_model, retries, output))
+    deps = ChatDeps(
+        pool=pool,
+        builder=builder(build_model, retries, output),
+        output=output,
+        state=state or {},
+    )
     result = await chat_agent(chat_model).run("I want an app.", deps=deps)
     return result.output, deps
 
@@ -84,7 +92,7 @@ async def test_a_reply_without_a_build_leaves_the_state_alone(
     assert built == []
 
 
-async def test_a_build_puts_the_app_in_the_state(
+async def test_the_first_change_builds_from_the_request_alone(
     pool: AsyncMonty, chat_replying: Any, builder_replying: Any
 ) -> None:
     talk, said = chat_replying(["A todo list."], "Here is your todo list.")
@@ -96,12 +104,99 @@ async def test_a_build_puts_the_app_in_the_state(
     assert deps.state == {"app": EXAMPLE}
     assert user_prompts(built[0]) == [prompt("A todo list.", [])]
     assert tool_returns(said[1]) == [
-        "Built the app. Its actions: add. Its data: draft, items."
+        "The app is on screen. Its actions: add. Its data: draft, items."
     ]
 
 
 @pytest.mark.parametrize("output", ROUTES)
-async def test_a_failed_build_tells_the_chat_the_final_validation_errors(
+def test_a_change_shows_the_builder_the_app_then_the_request(output: Output) -> None:
+    current = to_reply(COUNTER) if output == "express" else json.dumps(COUNTER)
+
+    described = edit_description(COUNTER, "Add a reset button.", output)
+
+    assert current in described
+    assert described.index(current) < described.index("Add a reset button.")
+
+
+async def test_a_later_change_hands_the_builder_the_current_app(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, _ = chat_replying(["Make it a todo list."], "Done.")
+    build, built = builder_replying("tool", EXAMPLE)
+
+    _, deps = await chat(pool, talk, build, state={"app": COUNTER})
+
+    assert deps.state == {"app": EXAMPLE}
+    assert user_prompts(built[0]) == [
+        prompt(edit_description(COUNTER, "Make it a todo list.", "tool"), [])
+    ]
+
+
+async def test_starting_over_builds_from_the_request_alone(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, _ = chat_replying([("start over", "A todo list.")], "Done.")
+    build, built = builder_replying("tool", EXAMPLE)
+
+    _, deps = await chat(pool, talk, build, state={"app": COUNTER})
+
+    assert deps.state == {"app": EXAMPLE}
+    assert user_prompts(built[0]) == [prompt("A todo list.", [])]
+
+
+async def test_a_failed_change_keeps_the_app(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, said = chat_replying(["Drop the handlers."], "It failed.")
+    build, _ = builder_replying("tool", NO_HANDLER)
+
+    _, deps = await chat(pool, talk, build, retries=0, state={"app": COUNTER})
+
+    [returned] = tool_returns(said[1])
+    assert returned.startswith("The change failed: ")
+    assert NO_HANDLER_ERROR in returned
+    assert deps.state == {"app": COUNTER}
+
+
+async def test_a_second_change_in_one_response_sees_the_first(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, _ = chat_replying(["A todo list.", "A counter."], "Done.")
+    build, built = builder_replying("tool", EXAMPLE, COUNTER)
+
+    _, deps = await chat(pool, talk, build)
+
+    assert user_prompts(built[1]) == [
+        prompt(edit_description(EXAMPLE, "A counter.", "tool"), [])
+    ]
+    assert deps.state == {"app": COUNTER}
+
+
+async def test_the_instructions_name_the_app_on_screen(
+    pool: AsyncMonty, builder_replying: Any
+) -> None:
+    seen: list[str | None] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append(info.instructions)
+        if len(seen) == 1:
+            return ModelResponse(
+                parts=[ToolCallPart("change_app", {"request": "A todo list."})]
+            )
+        return ModelResponse(parts=[TextPart("Done.")])
+
+    build, _ = builder_replying("tool", EXAMPLE)
+
+    await chat(pool, FunctionModel(respond), build)
+
+    before, after = seen
+    assert before is not None and "There is no app yet." in before
+    assert after is not None
+    assert "The app on screen. Its actions: add. Its data: draft, items." in after
+
+
+@pytest.mark.parametrize("output", ROUTES)
+async def test_a_failed_change_tells_the_chat_the_final_validation_errors(
     pool: AsyncMonty, chat_replying: Any, builder_replying: Any, output: Output
 ) -> None:
     talk, said = chat_replying(["A todo list."], "It failed.")
@@ -110,13 +205,13 @@ async def test_a_failed_build_tells_the_chat_the_final_validation_errors(
     _, deps = await chat(pool, talk, build, output, retries=1)
 
     [returned] = tool_returns(said[1])
-    assert returned.startswith("The build failed: ")
+    assert returned.startswith("The change failed: ")
     assert NO_HANDLER_ERROR in returned
     assert deps.state == {}
 
 
 @pytest.mark.parametrize("output", ROUTES)
-async def test_a_failed_build_tells_the_chat_the_final_parse_errors(
+async def test_a_failed_change_tells_the_chat_the_final_parse_errors(
     pool: AsyncMonty, chat_replying: Any, builder_replying: Any, output: Output
 ) -> None:
     talk, said = chat_replying(["A todo list."], "It failed.")
@@ -130,7 +225,7 @@ async def test_a_failed_build_tells_the_chat_the_final_parse_errors(
 
 
 @pytest.mark.parametrize("output", ROUTES)
-async def test_a_build_without_retries_reports_its_parse_error(
+async def test_a_change_without_retries_reports_its_parse_error(
     pool: AsyncMonty, chat_replying: Any, builder_replying: Any, output: Output
 ) -> None:
     talk, said = chat_replying(["A todo list."], "It failed.")
@@ -139,11 +234,11 @@ async def test_a_build_without_retries_reports_its_parse_error(
     await chat(pool, talk, build, output, retries=0)
 
     [returned] = tool_returns(said[1])
-    assert returned.startswith("The build failed: ")
+    assert returned.startswith("The change failed: ")
     assert "Exceeded maximum" not in returned
 
 
-async def test_builds_in_one_response_run_in_order(
+async def test_changes_in_one_response_run_in_order(
     pool: AsyncMonty, chat_replying: Any
 ) -> None:
     talk, _ = chat_replying(["A counter.", "A todo list."], "Done.")
@@ -152,7 +247,7 @@ async def test_builds_in_one_response_run_in_order(
     async def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         [request] = user_prompts(messages)
         started.append(request)
-        # The first build is the slower one: run together, it would land last.
+        # The first change is the slower one: run together, it would land last.
         if request.startswith("A counter."):
             await asyncio.sleep(0.1)
         app = COUNTER if request.startswith("A counter.") else EXAMPLE
@@ -162,7 +257,10 @@ async def test_builds_in_one_response_run_in_order(
 
     _, deps = await chat(pool, talk, FunctionModel(respond))
 
-    assert started == [prompt("A counter.", []), prompt("A todo list.", [])]
+    assert started == [
+        prompt("A counter.", []),
+        prompt(edit_description(COUNTER, "A todo list.", "tool"), []),
+    ]
     assert deps.state == {"app": EXAMPLE}
 
 
