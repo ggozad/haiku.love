@@ -30,19 +30,20 @@ pnpm run check && pnpm run typecheck      # biome, tsc
 ```
 haiku/                   # NO __init__.py (implicit namespace package)
 └── love/
-    ├── config.py        # Config: named models from haiku.love.yaml, unknown fields rejected; load_config()
-    ├── app.py           # App: data, one A2UI surface, a Monty handler per action; validation_errors(), A2UI errors one line per problem, components placed more than once (a Modal's trigger listed elsewhere too); LIMITS
-    ├── host.py          # Host: deterministic read_file/write_file/fetch/complete from a Fixture, only the granted ones; the prompts sent to complete
+    ├── config.py        # Config: named models from haiku.love.yaml, app_model (complete's model, the chat's when unset), fetch_allow (hosts fetched at addresses that are not public), unknown fields rejected; load_config()
+    ├── app.py           # App: data, one A2UI surface, a Monty handler per action, its Grants (files, fetch origins, complete) and starting files; validation_errors(), A2UI errors one line per problem, components placed more than once (a Modal's trigger listed elsewhere too), origins and file names (tests/grants.yaml, shared with app.ts); origin(), beyond(); LIMITS
+    ├── host.py          # Host: deterministic read_file/write_file/fetch/complete from a Fixture, as the App's grants allow: an ungranted name a NameError, a fetch outside the origins a PermissionError, each recorded in `refused`; starting files read when nothing was written; the prompts sent to complete
     ├── runtime.py       # act(): one handler in Monty, the new state or HandlerFailed
     ├── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer, Press `within` a container or expecting `disabled`; the state per step; NotReachable, Rejected
     ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; prompt(), build(), edit_description() (the current app as the route writes it, then the change), retry_text(), rejection(); INSTRUCTIONS (JSON modes) and EXPRESS_INSTRUCTIONS share LOGIC; EXAMPLE (the todo app)
-    ├── express.py       # parse_express(): an App from an Express reply (<a2ui>, <data>, <handler> sections), every problem a ModelRetry; to_express(), to_reply()
-    ├── chat.py          # chat_agent(): talks with the user; AppCapability: change_app (sequential) makes or changes the session's one App from the request and the current app, puts it in ChatDeps.state with a new app_id and sends it as STATE_SNAPSHOT, or returns the builder's final rejection; use_app sends Fill/Press steps to the user's browser (AppStepsRequested, forwarded as the app_steps custom event) and waits in Commands for its Answer, the data after each step or the failure; and per-request instructions with outline(), the app's component tree, its live data and the user's presses
-    ├── server.py        # create_app(): POST /v1/chat/stream, a chat run on a stored session (start_turn: one new user message, history and state from the store; turn_events: the turn committed, shielded, before RUN_FINISHED), POST /api/sessions/{id}/steps/{command} for the browser's answers to use_app, and the session routes; `python -m haiku.love.server`
-    ├── sessions.py      # Sessions: chat sessions in one SQLite file (HAIKU_LOVE_SESSIONS, default sessions.db), messages, state and committed run ids, each app's live data and the user's presses (write_live, live; a commit drops other apps' data and the presses the run showed); admit/release hold a session for one run; the /api/sessions routes, /app downloads the session's App, /live/{app_id} takes the browser's writes
+    ├── express.py       # parse_express(): an App from an Express reply (<a2ui>, <data>, <handler>, and optional <grants> and <files> JSON sections), every problem a ModelRetry; to_express(), to_reply()
+    ├── chat.py          # chat_agent(): talks with the user; AppCapability: change_app (sequential) makes or changes the session's one App from the request and the current app, puts it in ChatDeps.state with a new app_id (and a new files_id for a first app or a start-over) and sends it as STATE_SNAPSHOT, or returns the builder's final rejection; the builder may grant everything (CHAT_GRANTS); use_app sends Fill/Press steps to the user's browser (AppStepsRequested, forwarded as the app_steps custom event) and waits in Commands for its Answer, the data after each step or the failure; and per-request instructions with outline(), the app's component tree, what it may reach, its files, its live data and the user's presses
+    ├── server.py        # create_app(): POST /v1/chat/stream, a chat run on a stored session (start_turn: one new user message, history and state from the store; turn_events: the turn committed, shielded, before RUN_FINISHED), POST /api/sessions/{id}/steps/{command} for the browser's answers to use_app, POST /api/sessions/{id}/fetch and /complete for an app's host calls (each failure naming the Python exception for the handler), and the session routes; `python -m haiku.love.server`
+    ├── sessions.py      # Sessions: chat sessions in one SQLite file (HAIKU_LOVE_SESSIONS, default sessions.db), messages, state and committed run ids, each app's live data and the user's presses (write_live, live; a commit drops other apps' data and the presses the run showed); each app's files by the state's files_id (a commit drops every other set); admit/release hold a session for one run, and shown() is the running turn's state, else the stored one; the /api/sessions routes, /app downloads the session's App, /live/{app_id} takes the browser's writes, /files and /files/{name} an app's files
+    ├── network.py       # fetch_text(): a GET under the network policy (granted origins, the name resolved once and the connection made to that address, public addresses only unless fetch_allow names the host, each redirect checked the same way), text only, capped; Refused, Failed
     └── telemetry.py     # configure_logfire(): whether a token was found
 evals/
-├── cases.yaml           # the build eval's cases (tiers state, lists, host, screens, complex, edits): description, an edit case's start app, grants, fixture, script, expected state, files and prompts
+├── cases.yaml           # the build eval's cases (tiers state, lists, host, screens, complex, edits): description, an edit case's start app, the most its app may be granted, fixture, script, expected state, files and prompts
 ├── reference/           # a hand-written app per case; tests/test_evals.py proves each passes its case
 ├── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
 ├── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
@@ -56,20 +57,21 @@ frontend/                # Next.js; apps run in the browser
 │   ├── ui/              # shadcn/ui parts the chat uses, trimmed to what it uses
 │   ├── Workbench.tsx    # the reference and test apps, a box for a pasted App
 │   ├── AppPane.tsx      # useOpening(): validationErrors() before opening, the latest open lands; AppPane: the errors or the Preview, its changes, presses and driver under the app's id
-│   └── Preview.tsx      # one app: A2uiSurface with Markdown from @a2ui/markdown-it, handlers through act(), the user's presses and a Driver's steps one at a time, inert while one runs, the last failure, the data model and Reset (folded under "Data" in the chat, disabled while a driver runs)
+│   └── Preview.tsx      # one app: A2uiSurface with Markdown from @a2ui/markdown-it, handlers through act() on its host as the grants allow, the user's presses and a Driver's steps one at a time, inert while one runs, the last failure, the data model, the files and Reset (folded under "Data" in the chat, disabled while a driver runs); Reset and unmount stop a handler mid-call
 └── lib/
     ├── monty.ts         # useMonty(): the page's Monty pool, created in the browser
-    ├── backend.ts       # Backend: the session routes, putLive(), answerSteps(), the stream URL, reconcile() of a run the page did not see finish
+    ├── backend.ts       # Backend: the session routes, putLive(), answerSteps(), readFile/writeFile/listFiles(), hostCall() for fetch and complete, the stream URL, reconcile() of a run the page did not see finish
     ├── live.ts          # LiveQueue: the preview's data and presses to the session, one write in flight, the rest merged; flush()
     ├── chat.ts          # segments(), activitySummary(), runTurn() with its checkpoint undo and custom events, drafts and the pending run in sessionStorage
     ├── proxy.ts         # proxy(): forwards a request to the backend, streaming both bodies; backendUrl() from HAIKU_LOVE_BACKEND_URL; route.test.ts checks /api/backend/* takes every method Backend sends
     ├── utils.ts         # cn(), for the shadcn/ui parts
-    ├── apps.ts          # listApps(): evals/reference in case order with each case's grants, and tests/apps
+    ├── apps.ts          # listApps(): evals/reference in case order with each case's fixture, and tests/apps with theirs
+    ├── host.ts          # Host: FixtureHost (as host.py) and SessionHost (the session's files, fetch and complete through the backend); granted(): the app's grants, refusals and starting files, arguments bound as Python binds them
     ├── app.ts           # App, LIMITS, operations(), processor(); validationErrors(): the app's shape, A2UI errors, components placed more than once, actions with no handler, handlers that do not load
-    ├── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, the new state or a HandlerFailed
-    └── play.ts          # play(): Fill/Press steps through web_core, as interaction.py; drive() takes them on a rendered surface, the preview's included; failureText(); parity tests play tests/apps and the grantless eval cases on their reference apps
-frontend/test/backend.ts # a stub backend for component tests: the session routes in memory, scripted AG-UI runs
-tests/apps/              # hand-written apps with a script and the expected state; frontend/lib/play.test.ts plays the ones without grants
+    ├── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, driving its snapshots: each host call within its limit (HOST_LIMITS) and the handler's budget, a sleep answered within it, a stop signal; the new state or a HandlerFailed
+    └── play.ts          # play(): Fill/Press steps through web_core, as interaction.py; drive() takes them on a rendered surface, the preview's included; failureText(); parity tests play tests/apps and every eval case on its reference app and fixture, checking files, prompts and refusals
+frontend/test/backend.ts # a stub backend for component tests: the session routes, files, fetch and complete in memory, scripted AG-UI runs
+tests/apps/              # hand-written apps with a script, a fixture and the expected state and files; frontend/lib/play.test.ts plays them
 ```
 
 ## The app contract
@@ -77,8 +79,13 @@ tests/apps/              # hand-written apps with a script and the expected stat
 - A handler is Monty source defining `handle(state, event)`. `state` is the
   data model, `event` the action's resolved context. Its return value is the
   new state and must be a JSON object.
-- Host functions are plain calls, never awaited, and an app sees only the ones
-  it is granted.
+- Host functions are plain calls, never awaited. An app declares its grants,
+  `{"files": bool, "fetch": [origin, ...], "complete": bool}`, and a function
+  it is not granted is not defined. An origin is `scheme://host[:port]` as a
+  browser writes it. Starting files are read where nothing was written.
+- In the browser, `act()` drives Monty's snapshots and awaits each host call:
+  files 5 s, fetch 10 s, complete 60 s, 90 s for the handler in all. A timeout
+  raises `TimeoutError` in the handler.
 - Each handler runs in its own Monty checkout under `LIMITS` (time, memory).
 - A button's `action.event.name` names its handler. A Button whose `checks`
   fail is disabled: `play()` refuses to press it.
@@ -173,9 +180,10 @@ Each entry is the trap and what to do.
   `base_url` when no key is given. `chat_model` passes an explicit placeholder
   so a real key never reaches a model server, or a cassette.
 - **Express output mode** (`output: express`): the model replies in text with
-  `<a2ui>` (the surface in A2UI Express), `<data>` (JSON) and one
-  `<handler name="...">` per action, each tag on a line of its own (a tag
-  inside a value does not end a section). Express compiles a missing child without
+  `<a2ui>` (the surface in A2UI Express), `<data>` (JSON), one
+  `<handler name="...">` per action, and `<grants>` and `<files>` (JSON) when
+  the app has them, each tag on a line of its own (a tag inside a value does
+  not end a section). Express compiles a missing child without
   complaint (validation reports it), puts data written as `$/path = value`
   into `createSurface.dataModel` (the parser refuses it: data goes in
   `<data>`), and cannot write a check whose condition is a plain binding:
@@ -215,6 +223,13 @@ Each entry is the trap and what to do.
   `CapabilityEvent`, and an `agent.on_event` listener re-emits it as the
   `app_steps` custom event. The listener makes every run of the chat agent
   stream: a `FunctionModel` for it needs a `stream_function`.
+- **Monty's `externalLookup` turns an async host function into a coroutine**
+  the handler must await. `act()` drives the snapshots itself
+  (`feedStart`, `FunctionSnapshot.resume`/`resumeError`), so handlers call
+  host functions plainly. Under `feedStart`, `time.sleep` arrives as the OS
+  call `system.sleep`, an undefined name read on its own as a
+  `NameLookupSnapshot`, and time spent suspended does not count against
+  `LIMITS`.
 - **Next writes its own `AGENTS.md`** into `frontend/` unless
   `agentRules: false` is set in `next.config.ts`.
 - **ty treats `dict` as invariant:** type read-only parameters that accept
@@ -241,7 +256,9 @@ uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baselin
   `ui_valid` (the build validated), `logic_runs` (every step ran) and
   `behaves` (`logic_runs`, every expected value at its JSON pointer, every
   expected file, and the expected `prompts` when the case gives them: as many
-  prompts to `complete`, the n-th holding each text of the n-th list). A build that fails scores false on all three and stays in
+  prompts to `complete`, the n-th holding each text of the n-th list). A host
+  call the app's grants refuse, even one the handler catches, or an app
+  declaring more than the case's grants, fails `behaves`. A build that fails scores false on all three and stays in
   the denominator, with its failure kind: `invalid` (retries exhausted),
   `provider` or `error`.
 - Rows go to `evals/results/<model>.<run id>.partial.jsonl` as cases finish,
