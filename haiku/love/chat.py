@@ -22,20 +22,20 @@ from pydantic_ai.models import Model
 from pydantic_ai.toolsets import FunctionToolset
 from pydantic_monty import AsyncMonty
 
-from haiku.love.app import CATALOG, App, Grants, action_names, beyond
-from haiku.love.builder import build, edit_description, rejection
+from haiku.love.app import CATALOG, App, Grants, action_names
+from haiku.love.builder import ANY_ORIGIN, build, edit_description, rejection
 from haiku.love.interaction import Step
 
 COMPONENTS = ", ".join(CATALOG.to_json()["components"])
-# What the chat's builder may grant an app.
-CHAT_GRANTS = Grants(files=True)
+# What the chat's builder may grant an app: everything an app can declare.
+CHAT_GRANTS = Grants(files=True, fetch=[ANY_ORIGIN], complete=True)
 
 INSTRUCTIONS = f"""\
 You help the user make a small app that runs in their browser. Know what an app can be before you promise anything:
 
 - Its screen is made only of these components: {COMPONENTS}. Rows, columns, lists, cards, tabs and modals lay it out. There are no colors, fonts, shadows, gradients, animations or other styles beyond what the components offer.
 - Its logic is Python that runs when the user presses a button, and changes the app's data. Nothing runs on a timer, a key press, hover or while typing, and there is no drag and drop.
-- It has no JavaScript, and cannot reach the network or a language model. It can keep text files, which stay through every change to the app and go when the user starts over.
+- It has no JavaScript. It can fetch text from web addresses, ask a language model, and keep text files, which stay through every change to the app and go when the user starts over.
 
 How to work:
 - The session has one app. change_app changes it, and the first change makes it.
@@ -45,6 +45,7 @@ How to work:
 - When the user wants something that keeps nothing of the app on screen, e.g. a quiz in place of a counter, set start_over and make the request the whole new app.
 - After a change, compare the app on screen, outlined below, with what the user asked for. Say in a sentence or two what the app does, and say so when it does not match. Never show its JSON or its code.
 - use_app presses buttons and fills inputs in the app on the user's screen, as the user would, and shows the data after each step. The user sees each step, and their data changes. Use it when the user asks you to do something in the app, and after a change to what a button does, before you tell the user it works.
+- When an app fetches from the web or asks a language model, tell the user which addresses it reaches, or that it asks a model.
 - When change_app fails it says why. Call it once more with a clearer request, or tell the user what went wrong.
 """
 
@@ -253,9 +254,6 @@ async def change_app(
         built = await build(ctx.deps.builder, ctx.deps.pool, description, CHAT_GRANTS)
     except UnexpectedModelBehavior as error:
         return f"The change failed: {rejection(error)}"
-    extra = beyond(built.grants, CHAT_GRANTS)
-    if extra:
-        return f"The change failed: the app declares host functions it may not have: {', '.join(extra)}."
     # An app keeps only what it sets, so one without grants or files stores none.
     stored = built.model_dump(exclude_defaults=True)
     # A new app gets new files: the preview reopens, and calls for the old ones are refused.

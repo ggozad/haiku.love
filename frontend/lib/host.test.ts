@@ -204,9 +204,36 @@ describe("SessionHost", () => {
 		await expect(stale.list()).rejects.toThrow("the session shows another app");
 	});
 
-	test("has no fetch or complete in the chat", async () => {
-		expect((await raised(host.fetch())).name).toBe("OSError");
-		expect((await raised(host.complete())).name).toBe("OSError");
+	test("fetches and completes through the backend", async () => {
+		backend.pages.set("https://a.example/x", "body");
+		backend.replies.set("hi", "hello");
+
+		expect(await host.fetch("https://a.example/x")).toBe("body");
+		expect(await host.complete("hi")).toBe("hello");
+	});
+
+	test("raises the exception the backend names", async () => {
+		const fetched = await raised(host.fetch("https://a.example/nothing"));
+		const stale = new SessionHost(new Backend(backend.url), "s1", "old");
+		const completed = await raised(stale.complete("hi"));
+
+		expect([fetched.name, fetched.message]).toEqual([
+			"ConnectionError",
+			"no answer for https://a.example/nothing",
+		]);
+		expect([completed.name, completed.message]).toEqual([
+			"OSError",
+			"the session shows another app",
+		]);
+	});
+
+	test("raises OSError for a backend that answers without naming an exception", async () => {
+		const missing = new SessionHost(new Backend(backend.url), "nope", "a1");
+
+		const error = await raised(missing.fetch("https://a.example"));
+
+		expect(error.name).toBe("OSError");
+		expect(error.message).toMatch(/no session nope|404/);
 	});
 });
 

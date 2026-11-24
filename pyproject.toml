@@ -12,6 +12,7 @@ dependencies = [
     "a2ui-core~=0.7.0",
     "ag-ui-protocol~=1.0.0",
     "aiosqlite~=0.22.1",
+    "httpx2~=2.16.2",
     "pydantic-ai-slim[ag-ui,logfire,openai]~=2.71.0",
     "pydantic-monty~=1.6.0",
     "pyyaml~=6.0.3",

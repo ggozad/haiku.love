@@ -360,20 +360,23 @@ async def test_the_instructions_say_nothing_of_grants_for_an_app_without_any(
     assert seen is not None and "It may use" not in seen
 
 
-async def test_a_change_to_an_app_declaring_grants_fails_and_keeps_the_app(
+async def test_the_chat_grants_what_an_app_declares(
     pool: AsyncMonty, chat_replying: Any, builder_replying: Any
 ) -> None:
-    talk, said = chat_replying(["Show the weather."], "That failed.")
-    grants = {"fetch": ["https://a.example"], "complete": True}
-    build, _ = builder_replying("tool", {**COUNTER, "grants": grants})
+    talk, _ = chat_replying(["Show the weather."], "Done.")
+    grants = {"fetch": ["https://a.example"], "complete": True, "files": True}
+    build, built = builder_replying("tool", {**COUNTER, "grants": grants})
 
-    _, deps = await chat(pool, talk, build, state={"app": COUNTER, "app_id": "a1"})
+    state = {"app": COUNTER, "app_id": "a1", "files_id": "f1"}
 
-    assert tool_returns(said[1]) == [
-        "The change failed: the app declares host functions it may not have: "
-        "complete, fetch from https://a.example."
-    ]
-    assert deps.state == {"app": COUNTER, "app_id": "a1"}
+    _, deps = await chat(pool, talk, build, state=state)
+
+    assert deps.state["app"]["grants"] == grants
+    assert "any http or https origin" in user_prompts(built[0])[0]
+
+
+def test_the_instructions_say_to_name_what_an_app_reaches() -> None:
+    assert "tell the user which addresses it reaches" in INSTRUCTIONS
 
 
 async def test_the_instructions_show_the_live_data_and_the_users_presses(
@@ -740,5 +743,12 @@ def test_the_instructions_name_every_component_an_app_can_use() -> None:
 
 
 def test_the_instructions_state_what_an_app_cannot_do() -> None:
-    for limit in ("styles", "JavaScript", "timer", "drag", "network"):
+    for limit in ("styles", "JavaScript", "timer", "drag"):
         assert limit in INSTRUCTIONS
+
+
+def test_the_instructions_state_what_an_app_can_reach() -> None:
+    assert (
+        "It can fetch text from web addresses, ask a language model, and keep text files"
+        in INSTRUCTIONS
+    )

@@ -21,6 +21,7 @@ from pydantic_monty import AsyncMonty
 
 from haiku.love.app import App, Grants, validation_errors
 from haiku.love.builder import (
+    ANY_ORIGIN,
     EXAMPLE,
     EXPRESS_INSTRUCTIONS,
     INSTRUCTIONS,
@@ -28,6 +29,7 @@ from haiku.love.builder import (
     builder,
     catalog_guidelines,
     chat_model,
+    prompt,
 )
 from haiku.love.chat import ChatDeps, chat_agent
 from haiku.love.config import ModelConfig, load_config
@@ -170,6 +172,13 @@ async def test_the_prompt_carries_the_description_and_what_may_be_granted(
     assert "fetch(url: str) -> str" in prompt
     assert "https://a.example, https://b.example" in prompt
     assert "complete" not in prompt
+
+
+def test_the_prompt_offers_fetch_from_any_origin():
+    asked = prompt("A weather app", Grants(fetch=[ANY_ORIGIN]))
+
+    assert "for a GET from any http or https origin" in asked
+    assert "*" not in asked
 
 
 async def test_the_prompt_says_when_no_function_is_granted(pool: AsyncMonty):

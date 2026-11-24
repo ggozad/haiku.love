@@ -714,6 +714,23 @@ describe("ChatPage", () => {
 		);
 	});
 
+	test("runs the app's fetch through the backend", async () => {
+		const weather = reference("weather");
+		backend.add({ state: { app: weather, app_id: "a1" } });
+		backend.pages.set("https://weather.example/Athens", "Sunny");
+		page();
+		await ready();
+
+		fireEvent.input(await screen.findByRole("textbox", { name: "" }), {
+			target: { value: "Athens" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Check" }));
+
+		await waitFor(() =>
+			expect(state()).toEqual({ city: "Athens", report: "Sunny" }),
+		);
+	});
+
 	test("starts a session when there is none", async () => {
 		page();
 		await ready();

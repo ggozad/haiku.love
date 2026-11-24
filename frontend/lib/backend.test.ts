@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
-import { decoded } from "./backend";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { Backend, decoded, HostCallFailed } from "./backend";
 
 describe("decoded", () => {
 	test("reads a JSON body", async () => {
@@ -28,5 +28,33 @@ describe("decoded", () => {
 		await expect(decoded(new Response("oops"))).rejects.toThrow(
 			"the response is not JSON",
 		);
+	});
+});
+
+describe("hostCall", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	test("names the status of a failure that is not JSON, as an OSError", async () => {
+		vi.stubGlobal(
+			"fetch",
+			async () =>
+				new Response("down", { status: 502, statusText: "Bad Gateway" }),
+		);
+
+		const call = new Backend("http://backend").hostCall(
+			"s1",
+			"fetch",
+			{ app_id: "a1", url: "https://a.example" },
+			"body",
+		);
+
+		const error = await call.catch((failed: unknown) => failed);
+		expect(error).toBeInstanceOf(HostCallFailed);
+		expect([(error as HostCallFailed).type, (error as Error).message]).toEqual([
+			"OSError",
+			"502 Bad Gateway",
+		]);
 	});
 });

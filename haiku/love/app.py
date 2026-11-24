@@ -1,7 +1,7 @@
 import ipaddress
 import re
 from collections.abc import Iterator
-from typing import Any
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 from a2ui.core.basic_catalog import BasicCatalog
@@ -10,7 +10,7 @@ from a2ui.core.processing.message_processor import (
     MessageProcessorOptions,
 )
 from a2ui.core.validation.payload_validator import STRICT_VALIDATION
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, WithJsonSchema
 from pydantic_monty import AsyncMonty, MontyError, ResourceLimits
 
 PROTOCOL_VERSION = "1.0"
@@ -45,7 +45,8 @@ class App(BaseModel):
     data: dict[str, Any]
     components: list[dict[str, Any]]
     handlers: dict[str, str]
-    grants: Grants = Grants()
+    # Every field's schema names its type: vLLM's Qwen3 tool-call parser passes an argument without one as a string.
+    grants: Annotated[Grants, WithJsonSchema(Grants.model_json_schema())] = Grants()
     files: dict[str, str] = {}
 
 

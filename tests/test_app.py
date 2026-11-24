@@ -469,6 +469,14 @@ def test_files_of_the_wrong_shape_are_refused(files: Any):
         )
 
 
+def test_every_field_of_an_app_names_its_json_type():
+    properties = App.model_json_schema()["properties"]
+
+    assert {name: "type" in schema for name, schema in properties.items()} == {
+        name: True for name in properties
+    }
+
+
 def test_an_app_grants_nothing_by_default():
     app = App(data={}, components=BUTTON, handlers={})
 

@@ -90,3 +90,46 @@ def test_an_unknown_output_mode_is_rejected(tmp_path: Path):
 
     with pytest.raises(ValidationError, match="output"):
         load_config(path)
+
+
+MODELS = 'models:\n  a: {model: m, base_url: "http://localhost:1/v1"}\n'
+
+
+def test_the_app_model_and_the_fetch_allowance_are_unset_by_default(tmp_path: Path):
+    path = tmp_path / "haiku.love.yaml"
+    path.write_text(MODELS)
+
+    config = load_config(path)
+
+    assert (config.app_model, config.fetch_allow) == (None, [])
+
+
+def test_the_app_model_and_the_fetch_allowance_load(tmp_path: Path):
+    path = tmp_path / "haiku.love.yaml"
+    path.write_text(
+        MODELS + "app_model: a\nfetch_allow: [ollama-box, 10.0.0.2, '[::1]']\n"
+    )
+
+    config = load_config(path)
+
+    assert config.app_model == "a"
+    assert config.fetch_allow == ["ollama-box", "10.0.0.2", "::1"]
+
+
+def test_an_app_model_that_is_not_a_model_is_rejected(tmp_path: Path):
+    path = tmp_path / "haiku.love.yaml"
+    path.write_text(MODELS + "app_model: b\n")
+
+    with pytest.raises(ValidationError, match="app_model 'b' is not one of the models"):
+        load_config(path)
+
+
+@pytest.mark.parametrize(
+    "host", ["http://ollama-box", "Ollama-box", "a b", "", "work_shop"]
+)
+def test_a_fetch_allowance_that_is_not_a_host_is_rejected(tmp_path: Path, host: str):
+    path = tmp_path / "haiku.love.yaml"
+    path.write_text(MODELS + f"fetch_allow: ['{host}']\n")
+
+    with pytest.raises(ValidationError, match="is not a host name or an address"):
+        load_config(path)

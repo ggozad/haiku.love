@@ -24,6 +24,9 @@ from haiku.love.config import ModelConfig
 from haiku.love.express import parse_express, to_reply
 from haiku.love.host import HostFunction
 
+# In the grants a builder is offered: fetch from any origin.
+ANY_ORIGIN = "*"
+
 SIGNATURES: dict[HostFunction, str] = {
     "read_file": "read_file(path: str) -> str: the file's content",
     "write_file": "write_file(path: str, content: str) -> None",
@@ -205,15 +208,20 @@ def builder(
 
 
 def prompt(description: str, grants: Grants) -> str:
-    """The builder's request: the app's description and the host functions it may be granted."""
+    """The builder's request: the app's description and the host functions it may be granted, fetch from ANY_ORIGIN meaning from any."""
     offered = []
     if grants.files:
         offered.append(
             f'- {SIGNATURES["read_file"]}, and {SIGNATURES["write_file"]}. Declare "files": true.'
         )
     if grants.fetch:
+        where = (
+            "any http or https origin"
+            if grants.fetch == [ANY_ORIGIN]
+            else ", ".join(grants.fetch)
+        )
         offered.append(
-            f'- {SIGNATURES["fetch"]}, for a GET from {", ".join(grants.fetch)}. Declare "fetch" with the origins it fetches from.'
+            f'- {SIGNATURES["fetch"]}, for a GET from {where}. Declare "fetch" with the origins it fetches from, each as scheme://host[:port].'
         )
     if grants.complete:
         offered.append(f'- {SIGNATURES["complete"]}. Declare "complete": true.')

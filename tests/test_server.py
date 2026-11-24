@@ -3,15 +3,19 @@ import gc
 import json
 import time
 from collections.abc import AsyncIterator, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 from typing import Any, Literal
 
 import pytest
 from ag_ui.core import RunAgentInput
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
+    TextPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
@@ -28,7 +32,13 @@ from haiku.love.builder import EXAMPLE, builder, chat_model
 from haiku.love.chat import ChatDeps, chat_agent
 from haiku.love.config import load_config
 from haiku.love.express import to_reply
-from haiku.love.server import create_app, main, start_turn, with_keepalive
+from haiku.love.server import (
+    MAX_REPLY,
+    create_app,
+    main,
+    start_turn,
+    with_keepalive,
+)
 from haiku.love.sessions import Sessions
 
 ROOT = Path(__file__).parent.parent
@@ -63,8 +73,12 @@ def run_input(
 def client_for(tmp_path: Path) -> Iterator[Any]:
     clients: list[TestClient] = []
 
-    def make(talk: Model, build: Model, output: Output = "tool") -> TestClient:
-        client = TestClient(create_app(talk, build, output, tmp_path / "s.db"))
+    def make(
+        talk: Model, build: Model, output: Output = "tool", **options: Any
+    ) -> TestClient:
+        client = TestClient(
+            create_app(talk, build, output, tmp_path / "s.db", **options)
+        )
         client.__enter__()
         clients.append(client)
         return client
@@ -790,3 +804,260 @@ def test_an_edit_keeps_the_files_and_shows_them_to_the_agent(
     assert all(
         s is not None and "- a.txt, 3 bytes, starting:\n  old" in s for s in seen
     )
+
+
+@pytest.fixture
+def text_server() -> Iterator[str]:
+    """A server on 127.0.0.1 answering every GET with text, and /missing with 404: its origin."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            status, body = (404, b"no") if self.path == "/missing" else (200, b"Sunny")
+            self.send_response(status)
+            self.send_header("content-type", "text/plain")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as httpd:
+        Thread(target=httpd.serve_forever, daemon=True).start()
+        yield f"http://127.0.0.1:{httpd.server_address[1]}"
+        httpd.shutdown()
+
+
+def replying(text: str) -> FunctionModel:
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return ModelResponse(parts=[TextPart(text)])
+
+    return FunctionModel(respond)
+
+
+@pytest.fixture
+def hosting(tmp_path: Path, chat_replying: Any, builder_replying: Any) -> Iterator[Any]:
+    """A server with an app on a session, granted `grants`: the client and the session."""
+    clients: list[TestClient] = []
+
+    def make(grants: dict[str, Any], **options: Any) -> tuple[TestClient, str]:
+        talk, _ = chat_replying("Hi.")
+        build, _ = builder_replying("tool")
+        client = TestClient(
+            create_app(talk, build, "tool", tmp_path / "s.db", **options)
+        )
+        client.__enter__()
+        clients.append(client)
+        session = new_session(client)
+        portal = client.portal
+        assert portal is not None
+        state = {"app": {**EXAMPLE, "grants": grants}, "app_id": "a1", "files_id": "f1"}
+        first = {"id": "u0", "role": "user", "content": "An app."}
+        portal.call(store_of(client).commit_turn, session, "r0", first, [], state)
+        return client, session
+
+    yield make
+    for client in clients:
+        client.__exit__(None, None, None)
+
+
+def test_a_fetch_comes_back_with_the_body(hosting: Any, text_server: str) -> None:
+    client, session = hosting({"fetch": [text_server]}, fetch_allow=["127.0.0.1"])
+
+    response = client.post(
+        f"/api/sessions/{session}/fetch",
+        json={"app_id": "a1", "url": f"{text_server}/today"},
+    )
+
+    assert (response.status_code, response.json()) == (200, {"body": "Sunny"})
+
+
+@pytest.mark.parametrize(
+    "grants, allow, path, status, error",
+    [
+        ({}, ["127.0.0.1"], "/today", 403, "PermissionError"),
+        (
+            {"fetch": ["https://other.example"]},
+            ["127.0.0.1"],
+            "/today",
+            403,
+            "PermissionError",
+        ),
+        ("granted", [], "/today", 403, "PermissionError"),
+        ("granted", ["127.0.0.1"], "/missing", 502, "ConnectionError"),
+    ],
+    ids=["not granted fetch", "an origin not granted", "loopback", "a failed status"],
+)
+def test_a_fetch_that_fails_names_the_exception_for_the_handler(
+    hosting: Any,
+    text_server: str,
+    grants: Any,
+    allow: list[str],
+    path: str,
+    status: int,
+    error: str,
+) -> None:
+    granted = {"fetch": [text_server]} if grants == "granted" else grants
+    client, session = hosting(granted, fetch_allow=allow)
+
+    response = client.post(
+        f"/api/sessions/{session}/fetch",
+        json={"app_id": "a1", "url": f"{text_server}{path}"},
+    )
+
+    assert response.status_code == status
+    assert response.json()["error"] == error
+
+
+def test_a_fetch_that_takes_too_long_is_a_timeout(hosting: Any) -> None:
+    async def slow(host: str, port: int) -> str:
+        await asyncio.sleep(1)
+        return "93.184.215.14"
+
+    client, session = hosting(
+        {"fetch": ["https://a.example"]}, resolve=slow, fetch_timeout=0.05
+    )
+
+    response = client.post(
+        f"/api/sessions/{session}/fetch",
+        json={"app_id": "a1", "url": "https://a.example/x"},
+    )
+
+    assert (response.status_code, response.json()["error"]) == (504, "TimeoutError")
+
+
+@pytest.mark.parametrize("route", ["fetch", "complete"])
+def test_a_host_call_for_another_app_is_refused(hosting: Any, route: str) -> None:
+    client, session = hosting({"fetch": ["https://a.example"], "complete": True})
+
+    response = client.post(
+        f"/api/sessions/{session}/{route}",
+        json={"app_id": "old", "url": "https://a.example/x", "prompt": "hi"},
+    )
+
+    assert (response.status_code, response.json()["error"]) == (409, "OSError")
+
+
+@pytest.mark.parametrize(
+    "body", [{"app_id": "a1"}, {"app_id": 1, "url": "x", "prompt": "x"}, [1]]
+)
+@pytest.mark.parametrize("route", ["fetch", "complete"])
+def test_a_host_call_out_of_shape_is_refused(
+    hosting: Any, route: str, body: Any
+) -> None:
+    client, session = hosting({})
+
+    response = client.post(f"/api/sessions/{session}/{route}", json=body)
+
+    assert (response.status_code, response.json()["error"]) == (400, "TypeError")
+
+
+def test_complete_asks_the_app_model(hosting: Any) -> None:
+    client, session = hosting({"complete": True}, complete=replying("Paris."))
+
+    response = client.post(
+        f"/api/sessions/{session}/complete",
+        json={"app_id": "a1", "prompt": "The capital of France?"},
+    )
+
+    assert (response.status_code, response.json()) == (200, {"reply": "Paris."})
+
+
+def test_complete_cuts_a_long_reply(hosting: Any) -> None:
+    client, session = hosting(
+        {"complete": True}, complete=replying("x" * (MAX_REPLY + 10))
+    )
+
+    response = client.post(
+        f"/api/sessions/{session}/complete", json={"app_id": "a1", "prompt": "Go on."}
+    )
+
+    assert len(response.json()["reply"]) == MAX_REPLY
+
+
+def test_complete_without_the_grant_is_refused(hosting: Any) -> None:
+    client, session = hosting({}, complete=replying("no"))
+
+    response = client.post(
+        f"/api/sessions/{session}/complete", json={"app_id": "a1", "prompt": "hi"}
+    )
+
+    assert (response.status_code, response.json()["error"]) == (403, "PermissionError")
+
+
+def test_complete_defaults_to_the_chat_model(hosting: Any) -> None:
+    client, session = hosting({"complete": True})
+
+    response = client.post(
+        f"/api/sessions/{session}/complete", json={"app_id": "a1", "prompt": "hi"}
+    )
+
+    assert response.json() == {"reply": "Hi."}
+
+
+def test_a_model_that_fails_is_a_connection_error(hosting: Any) -> None:
+    def broken(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        raise ModelHTTPError(503, "m", "busy")
+
+    client, session = hosting({"complete": True}, complete=FunctionModel(broken))
+
+    response = client.post(
+        f"/api/sessions/{session}/complete", json={"app_id": "a1", "prompt": "hi"}
+    )
+
+    assert (response.status_code, response.json()["error"]) == (502, "ConnectionError")
+
+
+def test_a_model_that_takes_too_long_is_a_timeout(hosting: Any) -> None:
+    async def slow(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        await asyncio.sleep(1)
+        return ModelResponse(parts=[TextPart("late")])
+
+    client, session = hosting(
+        {"complete": True}, complete=FunctionModel(slow), complete_timeout=0.05
+    )
+
+    response = client.post(
+        f"/api/sessions/{session}/complete", json={"app_id": "a1", "prompt": "hi"}
+    )
+
+    assert (response.status_code, response.json()["error"]) == (504, "TimeoutError")
+
+
+def test_a_host_call_during_a_turn_goes_to_the_turns_app(
+    client_for: Any, builder_replying: Any
+) -> None:
+    app = {**EXAMPLE, "grants": {"complete": True}}
+    build, _ = builder_replying("tool", app)
+    client = client_for(starting_over(), build, complete=replying("ok"))
+    session, first = stored_with_file(client)
+    during: dict[str, Any] = {}
+
+    with client.stream(
+        "POST",
+        "/v1/chat/stream",
+        json=run_input(session, "Start over.", [first]),
+        headers={"accept": "text/event-stream"},
+    ) as response:
+        for line in response.iter_lines():
+            if line.startswith("data: ") and '"app_steps"' in line:
+                value = json.loads(line.removeprefix("data: "))["value"]
+                for name, app_id in [("old", "a1"), ("new", value["app_id"])]:
+                    during[name] = client.post(
+                        f"/api/sessions/{session}/complete",
+                        json={"app_id": app_id, "prompt": "hi"},
+                    ).status_code
+                client.post(
+                    f"/api/sessions/{session}/steps/{value['command']}",
+                    json={"start": {}, "states": [{}]},
+                )
+
+    assert during == {"old": 409, "new": 200}
+
+
+def test_a_host_call_that_is_not_json_is_refused(hosting: Any) -> None:
+    client, session = hosting({})
+
+    response = client.post(f"/api/sessions/{session}/fetch", content=b"{")
+
+    assert (response.status_code, response.json()["error"]) == (400, "TypeError")

@@ -27,6 +27,16 @@ export interface Session extends SessionSummary {
 
 export type RunOutcome = "stored" | "not-stored" | "pending";
 
+/** A host call the backend refused or could not make, as the Python exception `type`. */
+export class HostCallFailed extends Error {
+	constructor(
+		readonly type: string,
+		message: string,
+	) {
+		super(message);
+	}
+}
+
 // The JSON body of a response, or an Error naming why there is none: the
 // `detail` a failure carries, else its status.
 export async function decoded<T>(response: Response): Promise<T> {
@@ -163,6 +173,32 @@ export class Backend {
 			await fetch(this.file(id, app)),
 		);
 		return body.files;
+	}
+
+	/**
+	 * Runs an app's host call on the backend: the field `key` of its answer,
+	 * or a HostCallFailed naming the Python exception the handler sees.
+	 */
+	async hostCall(
+		id: string,
+		route: "fetch" | "complete",
+		body: Record<string, string>,
+		key: string,
+	): Promise<string> {
+		const response = await fetch(`${this.session(id)}/${route}`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify(body),
+		});
+		const answer = (await response.json().catch(() => ({}))) as Record<
+			string,
+			string
+		>;
+		if (response.ok) return answer[key];
+		throw new HostCallFailed(
+			answer.error ?? "OSError",
+			answer.detail ?? `${response.status} ${response.statusText}`.trim(),
+		);
 	}
 
 	async delete(id: string): Promise<void> {

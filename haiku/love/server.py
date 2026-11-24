@@ -9,19 +9,27 @@ from typing import Any, Literal
 import uvicorn
 from ag_ui.core import BaseEvent, Message, RunAgentInput, StateSnapshotEvent
 from pydantic import TypeAdapter, ValidationError
-from pydantic_ai import Agent, AgentRunResult
+from pydantic_ai import Agent, AgentRunResult, UnexpectedModelBehavior
+from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.models import Model
 from pydantic_ai.ui.ag_ui import AGUIAdapter
 from pydantic_monty import AsyncMonty
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse, Response, StreamingResponse
+from starlette.responses import (
+    JSONResponse,
+    PlainTextResponse,
+    Response,
+    StreamingResponse,
+)
 from starlette.routing import Route
 
+from haiku.love.app import Grants
 from haiku.love.builder import builder, chat_model
 from haiku.love.chat import Answer, ChatDeps, Commands, chat_agent
 from haiku.love.config import load_config
+from haiku.love.network import Failed, Refused, Resolver, fetch_text, resolve
 from haiku.love.sessions import Sessions, default_path
 from haiku.love.sessions import routes as session_routes
 from haiku.love.telemetry import configure_logfire
@@ -34,6 +42,33 @@ def dumped(message: Message) -> dict[str, Any]:
 
 
 KEEPALIVE = ": keepalive\n\n"
+# The most characters of a reply that `complete` gives an app.
+MAX_REPLY = 64 * 1024
+
+
+def failure(status: int, error: str, detail: str) -> JSONResponse:
+    """A host call's failure: the Python exception the handler sees, and why."""
+    return JSONResponse({"error": error, "detail": detail}, status_code=status)
+
+
+async def host_call(
+    request: Request, argument: str
+) -> tuple[Grants, str] | JSONResponse:
+    """The grants of the app the session shows and the call's argument, or why the call is refused."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not (
+        isinstance(body, dict)
+        and isinstance(body.get("app_id"), str)
+        and isinstance(body.get(argument), str)
+    ):
+        return failure(400, "TypeError", f"the body is {{app_id, {argument}}}")
+    state = await request.app.state.sessions.shown(request.path_params["session_id"])
+    if "app" not in state or body["app_id"] != state.get("app_id"):
+        return failure(409, "OSError", "the session shows another app")
+    return Grants.model_validate(state["app"].get("grants", {})), body[argument]
 
 
 async def with_keepalive(
@@ -157,17 +192,34 @@ def create_app(
     sessions: Path,
     retries: int = 3,
     keepalive: float = 15.0,
+    *,
+    complete: Model | None = None,
+    fetch_allow: list[str] = [],
+    resolve: Resolver = resolve,
+    fetch_timeout: float = 9.0,
+    complete_timeout: float = 55.0,
 ) -> Starlette:
-    """The chat over AG-UI at `POST /v1/chat/stream`, the browser's answers to use_app, and the session routes over the store at `sessions`."""
+    """The chat over AG-UI at `POST /v1/chat/stream`, the browser's answers to use_app, its apps' fetch and complete, and the session routes over the store at `sessions`.
+
+    An app's `complete` asks the `complete` model, the chat's when none is
+    given. Its `fetch` reaches hosts at addresses that are not public only
+    when `fetch_allow` names them.
+    """
     talker = chat_agent(chat)
     maker = builder(build, retries, output)
-    holder: dict[str, AsyncMonty] = {}
+    completer = Agent(complete or chat)
+    holder: dict[str, Any] = {}
     commands = Commands()
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncGenerator[None]:
         app.state.sessions = Sessions(sessions)
-        async with AsyncMonty() as pool, talker, maker:
+        async with (
+            AsyncMonty() as pool,
+            talker,
+            maker,
+            completer,
+        ):
             holder["pool"] = pool
             yield
         await app.state.sessions.aclose()
@@ -204,9 +256,54 @@ def create_app(
             raise HTTPException(404, "no use_app command waits for that answer")
         return Response(status_code=204)
 
+    async def fetch(request: Request) -> Response:
+        called = await host_call(request, "url")
+        if isinstance(called, JSONResponse):
+            return called
+        grants, url = called
+        if not grants.fetch:
+            return failure(403, "PermissionError", "the app is not granted fetch")
+        try:
+            body = await fetch_text(
+                url,
+                grants.fetch,
+                fetch_allow,
+                resolve=resolve,
+                timeout=fetch_timeout,
+            )
+        except Refused as error:
+            return failure(403, "PermissionError", str(error))
+        except Failed as error:
+            return failure(502, "ConnectionError", str(error))
+        except TimeoutError:
+            return failure(
+                504, "TimeoutError", f"{url} took longer than {fetch_timeout} s"
+            )
+        return JSONResponse({"body": body})
+
+    async def ask(request: Request) -> Response:
+        called = await host_call(request, "prompt")
+        if isinstance(called, JSONResponse):
+            return called
+        grants, prompt = called
+        if not grants.complete:
+            return failure(403, "PermissionError", "the app is not granted complete")
+        try:
+            async with asyncio.timeout(complete_timeout):
+                result = await completer.run(prompt)
+        except TimeoutError:
+            return failure(
+                504, "TimeoutError", f"the model took longer than {complete_timeout} s"
+            )
+        except (ModelAPIError, UnexpectedModelBehavior) as error:
+            return failure(502, "ConnectionError", f"the model failed: {error}")
+        return JSONResponse({"reply": result.output[:MAX_REPLY]})
+
     return Starlette(
         routes=[
             Route("/v1/chat/stream", stream, methods=["POST"]),
+            Route("/api/sessions/{session_id}/fetch", fetch, methods=["POST"]),
+            Route("/api/sessions/{session_id}/complete", ask, methods=["POST"]),
             Route(
                 "/api/sessions/{session_id}/steps/{command}", answer, methods=["POST"]
             ),
@@ -222,7 +319,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
-    models = load_config().models
+    loaded = load_config()
+    models = loaded.models
     if args.model not in models:
         parser.error(
             f"unknown model '{args.model}', expected one of: {', '.join(models)}"
@@ -230,8 +328,18 @@ def main(argv: list[str] | None = None) -> None:
     config = models[args.model]  # pragma: no cover - starts a server
     configure_logfire()  # pragma: no cover
     model = chat_model(config)  # pragma: no cover
+    complete = (  # pragma: no cover
+        chat_model(models[loaded.app_model]) if loaded.app_model else None
+    )
     uvicorn.run(  # pragma: no cover
-        create_app(model, model, config.output, default_path()),
+        create_app(
+            model,
+            model,
+            config.output,
+            default_path(),
+            complete=complete,
+            fetch_allow=loaded.fetch_allow,
+        ),
         host=args.host,
         port=args.port,
     )

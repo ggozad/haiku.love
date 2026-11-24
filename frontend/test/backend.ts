@@ -50,6 +50,9 @@ export class FakeBackend {
 	failAnswer = false;
 	// Each session's files, by "session/name", for its app on screen.
 	files = new Map<string, string>();
+	// What fetch and complete answer: a body by URL and a reply by prompt. Anything else fails.
+	pages = new Map<string, string>();
+	replies = new Map<string, string>();
 	private server: Server | null = null;
 	private count = 0;
 	url = "";
@@ -136,7 +139,9 @@ export class FakeBackend {
 			this.json(response, 404, { detail: `no session ${rawId}` });
 			return;
 		}
-		if (rest === "files") {
+		if (rest === "fetch" || rest === "complete") {
+			this.hostCall(session, rest, JSON.parse(text), response);
+		} else if (rest === "files") {
 			this.file(session, method, app, query, text, response);
 		} else if (rest === "steps") {
 			if (this.failAnswer) {
@@ -186,6 +191,35 @@ export class FakeBackend {
 				this.json(response, 200, { ...session, live_data: live?.data ?? null }),
 			);
 		}
+	}
+
+	/** fetch and complete, for the app on screen only. */
+	private hostCall(
+		session: StoredSession,
+		route: "fetch" | "complete",
+		body: Json,
+		response: import("node:http").ServerResponse,
+	) {
+		if (body.app_id !== session.state.app_id) {
+			this.json(response, 409, {
+				error: "OSError",
+				detail: "the session shows another app",
+			});
+			return;
+		}
+		const [answers, asked, key] =
+			route === "fetch"
+				? [this.pages, body.url as string, "body"]
+				: [this.replies, body.prompt as string, "reply"];
+		const answer = answers.get(asked);
+		if (answer === undefined) {
+			this.json(response, 502, {
+				error: "ConnectionError",
+				detail: `no answer for ${asked}`,
+			});
+			return;
+		}
+		this.json(response, 200, { [key]: answer });
 	}
 
 	/** The files routes, for the app on screen only. */

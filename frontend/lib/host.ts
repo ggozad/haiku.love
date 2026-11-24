@@ -1,5 +1,5 @@
 import { type App, origin } from "./app";
-import type { Backend } from "./backend";
+import { type Backend, HostCallFailed } from "./backend";
 
 export type HostName = "read_file" | "write_file" | "fetch" | "complete";
 
@@ -74,7 +74,7 @@ export class FixtureHost implements Host {
 	}
 }
 
-/** Host functions on the backend for the session's app `app`: its files in the session. */
+/** Host functions on the backend for the session's app `app`: its files in the session, fetch and complete. */
 export class SessionHost implements Host {
 	constructor(
 		private readonly backend: Backend,
@@ -97,12 +97,26 @@ export class SessionHost implements Host {
 		return null;
 	}
 
-	async fetch(): Promise<string> {
-		throw new HostError("OSError", "fetch is not available in the chat");
+	fetch(url: string) {
+		return failing(() =>
+			this.backend.hostCall(
+				this.session,
+				"fetch",
+				{ app_id: this.app, url },
+				"body",
+			),
+		);
 	}
 
-	async complete(): Promise<string> {
-		throw new HostError("OSError", "complete is not available in the chat");
+	complete(prompt: string) {
+		return failing(() =>
+			this.backend.hostCall(
+				this.session,
+				"complete",
+				{ app_id: this.app, prompt },
+				"reply",
+			),
+		);
 	}
 
 	list() {
@@ -110,12 +124,13 @@ export class SessionHost implements Host {
 	}
 }
 
-/** The call's result, or an OSError naming why the backend refused it. */
+/** The call's result, or the error the backend named, else an OSError naming why the call failed. */
 async function failing<T>(call: () => Promise<T>): Promise<T> {
 	try {
 		return await call();
 	} catch (error) {
-		throw new HostError("OSError", (error as Error).message);
+		const type = error instanceof HostCallFailed ? error.type : "OSError";
+		throw new HostError(type, (error as Error).message);
 	}
 }
 
