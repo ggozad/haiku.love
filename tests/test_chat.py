@@ -21,7 +21,7 @@ from pydantic_monty import AsyncMonty
 
 from haiku.love.app import CATALOG
 from haiku.love.builder import EXAMPLE, builder, edit_description, prompt, rejection
-from haiku.love.chat import INSTRUCTIONS, ChatDeps, chat_agent
+from haiku.love.chat import INSTRUCTIONS, ChatDeps, chat_agent, outline
 from haiku.love.express import to_reply
 
 Output = Literal["tool", "native", "express"]
@@ -31,6 +31,7 @@ COUNTER = yaml.safe_load((APPS / "counter.yaml").read_text())["app"]
 
 # A button whose action has no handler fails validation, not parsing.
 NO_HANDLER = {**EXAMPLE, "handlers": {}}
+GO = {"event": {"name": "go"}}
 NO_HANDLER_ERROR = "action 'add' has no handler"
 
 
@@ -103,9 +104,7 @@ async def test_the_first_change_builds_from_the_request_alone(
     assert reply == "Here is your todo list."
     assert deps.state == {"app": EXAMPLE}
     assert user_prompts(built[0]) == [prompt("A todo list.", [])]
-    assert tool_returns(said[1]) == [
-        "The app is on screen. Its actions: add. Its data: draft, items."
-    ]
+    assert tool_returns(said[1]) == ["The app is on screen."]
 
 
 @pytest.mark.parametrize("output", ROUTES)
@@ -192,7 +191,58 @@ async def test_the_instructions_name_the_app_on_screen(
     before, after = seen
     assert before is not None and "There is no app yet." in before
     assert after is not None
-    assert "The app on screen. Its actions: add. Its data: draft, items." in after
+    assert f"The app on screen:\n{outline(EXAMPLE)}\nIts data: draft, items." in after
+
+
+def test_the_outline_shows_the_tree_with_labels_bindings_and_actions() -> None:
+    assert outline(EXAMPLE) == (
+        "Column root\n"
+        '  TextField draft "New item", bound to /draft\n'
+        '  Button add "Add", runs add\n'
+        "  List items, one per item of /items\n"
+        "    Row item\n"
+        '      CheckBox item_done "Done", bound to done\n'
+        "      Text item_text, showing text"
+    )
+
+
+def test_the_outline_names_a_modals_trigger_and_content() -> None:
+    app = {
+        "components": [
+            {"id": "root", "component": "Modal", "trigger": "open", "content": "body"},
+            {"id": "open", "component": "Button", "child": "icon", "action": GO},
+            {"id": "icon", "component": "Icon", "name": "edit"},
+            {"id": "body", "component": "Text", "text": {"@call": "now"}},
+        ]
+    }
+
+    assert outline(app) == (
+        "Modal root\n"
+        "  trigger: Button open, runs go\n"
+        '    Icon icon "edit"\n'
+        "  content: Text body, showing a computed value"
+    )
+
+
+def test_the_outline_titles_each_tab() -> None:
+    app = {
+        "components": [
+            {
+                "id": "root",
+                "component": "Tabs",
+                "tabs": [
+                    {"title": "One", "child": "one"},
+                    {"title": {"@path": "/second"}, "child": "two"},
+                ],
+            },
+            {"id": "one", "component": "Text", "text": "first"},
+            {"id": "two", "component": "Divider"},
+        ]
+    }
+
+    assert outline(app) == (
+        'Tabs root\n  tab "One": Text one "first"\n  tab showing /second: Divider two'
+    )
 
 
 @pytest.mark.parametrize("output", ROUTES)

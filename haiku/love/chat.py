@@ -1,4 +1,6 @@
-from collections.abc import Callable
+import json
+import re
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -27,7 +29,7 @@ How to work:
 - When the user asks for something an app cannot do, say so in a sentence and build the nearest thing it can, e.g. up and down buttons to reorder a list.
 - With no app yet, change_app's request is the whole app: what it shows, what the user can enter, each button and what it does to the data. With an app on screen, the request is only the change, e.g. "Add a button that sets the count back to 0." Leave styling out.
 - When the user wants something that keeps nothing of the app on screen, e.g. a quiz in place of a counter, set start_over and make the request the whole new app.
-- After a change, say in a sentence or two what the app does. Never show its JSON or its code.
+- After a change, compare the app on screen, outlined below, with what the user asked for. Say in a sentence or two what the app does, and say so when it does not match. Never show its JSON or its code.
 - When change_app fails it says why. Call it once more with a clearer request, or tell the user what went wrong.
 """
 
@@ -42,17 +44,71 @@ class ChatDeps:
     state: dict[str, Any] = field(default_factory=dict)
 
 
-def summary(app: dict[str, Any]) -> str:
-    actions = ", ".join(dict.fromkeys(action_names(app["components"]))) or "none"
-    data = ", ".join(app["data"]) or "none"
-    return f"Its actions: {actions}. Its data: {data}."
+def shown(value: Any) -> str:
+    """How the outline shows a value: a string in quotes, a binding as its path."""
+    if isinstance(value, str):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, dict) and isinstance(value.get("@path"), str):
+        return value["@path"]
+    return "a computed value"
+
+
+def outline(app: dict[str, Any]) -> str:
+    """The app's component tree from "root", one line per component."""
+    by_id = {c["id"]: c for c in app["components"]}
+
+    def lines(id: str, depth: int, slot: str) -> Iterator[str]:
+        component = by_id[id]
+        kind = component["component"]
+        spec = CATALOG.component_ref_map[kind]
+        order = list(component)
+        refs = sorted(
+            spec.extract_child_references(component),
+            key=lambda ref: order.index(re.split(r"[.\[]", ref[1])[0]),
+        )
+        label = component.get("text", component.get("label", component.get("name")))
+        child = by_id.get(component.get("child", ""), {})
+        if kind == "Button" and child.get("component") == "Text":
+            label = child["text"]
+            refs = []
+        line = f"{kind} {id}"
+        if isinstance(label, str):
+            line += f" {shown(label)}"
+        elif label is not None:
+            line += f", showing {shown(label)}"
+        if isinstance(component.get("value"), dict):
+            line += f", bound to {shown(component['value'])}"
+        if isinstance(component.get("children"), dict):
+            line += f", one per item of {component['children']['path']}"
+        line += "".join(f", runs {name}" for name in action_names([component]))
+        yield "  " * depth + slot + line
+        for ref, path in refs:
+            yield from lines(ref, depth + 1, prefix(component, path))
+
+    return "\n".join(lines("root", 0, ""))
+
+
+def prefix(component: dict[str, Any], path: str) -> str:
+    """What a child's line starts with: the Modal slot or the tab it fills."""
+    if path in ("trigger", "content"):
+        return f"{path}: "
+    tab = re.fullmatch(r"tabs\[(\d+)\]\.child", path)
+    if tab is None:
+        return ""
+    title = component["tabs"][int(tab[1])].get("title")
+    return (
+        f"tab {shown(title)}: "
+        if isinstance(title, str)
+        else f"tab showing {shown(title)}: "
+    )
 
 
 def on_screen(ctx: RunContext[ChatDeps]) -> str:
     app = ctx.deps.state.get("app")
-    return (
-        "There is no app yet." if app is None else f"The app on screen. {summary(app)}"
-    )
+    if app is None:
+        return "There is no app yet."
+    data = ", ".join(app["data"]) or "none"
+    return f"The app on screen:\n{outline(app)}\nIts data: {data}."
 
 
 async def change_app(
@@ -76,7 +132,7 @@ async def change_app(
         return f"The change failed: {rejection(error)}"
     ctx.deps.state["app"] = built.model_dump()
     return ToolReturn(
-        return_value=f"The app is on screen. {summary(ctx.deps.state['app'])}",
+        return_value="The app is on screen.",
         metadata=[StateSnapshotEvent(snapshot=dict(ctx.deps.state))],
     )
 
