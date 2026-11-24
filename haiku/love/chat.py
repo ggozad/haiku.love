@@ -1,12 +1,22 @@
+import asyncio
 import json
 import re
+import time
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from ag_ui.core import StateSnapshotEvent
-from pydantic_ai import Agent, RunContext, ToolReturn, UnexpectedModelBehavior
+from pydantic import BaseModel
+from pydantic_ai import (
+    Agent,
+    CapabilityEvent,
+    CustomEvent,
+    RunContext,
+    ToolReturn,
+    UnexpectedModelBehavior,
+)
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.models import Model
 from pydantic_ai.toolsets import FunctionToolset
@@ -14,9 +24,7 @@ from pydantic_monty import AsyncMonty
 
 from haiku.love.app import CATALOG, App, action_names
 from haiku.love.builder import build, edit_description, rejection
-from haiku.love.host import Fixture, Host
-from haiku.love.interaction import Step, play
-from haiku.love.runtime import HandlerFailed
+from haiku.love.interaction import Step
 
 COMPONENTS = ", ".join(CATALOG.to_json()["components"])
 
@@ -34,9 +42,63 @@ How to work:
 - With no app yet, change_app's request is the whole app: what it shows, what the user can enter, each button and what it does to the data. With an app on screen, the request is only the change, e.g. "Add a button that sets the count back to 0." Leave styling out.
 - When the user wants something that keeps nothing of the app on screen, e.g. a quiz in place of a counter, set start_over and make the request the whole new app.
 - After a change, compare the app on screen, outlined below, with what the user asked for. Say in a sentence or two what the app does, and say so when it does not match. Never show its JSON or its code.
-- try_app presses the app's buttons and fills its inputs, from its initial data, and shows the data after each step. Use it after a change to what a button does, before you tell the user it works.
+- use_app presses buttons and fills inputs in the app on the user's screen, as the user would, and shows the data after each step. The user sees each step, and their data changes. Use it when the user asks you to do something in the app, and after a change to what a button does, before you tell the user it works.
 - When change_app fails it says why. Call it once more with a clearer request, or tell the user what went wrong.
 """
+
+
+@dataclass(kw_only=True)
+class AppSteps:
+    """Steps for the user's browser to do in the app `app_id`, by `deadline` (seconds since the epoch)."""
+
+    command: str
+    app_id: str
+    steps: list[dict[str, Any]]
+    deadline: float
+
+
+@dataclass(kw_only=True)
+class AppStepsRequested(AppSteps, CapabilityEvent, namespace="app"):
+    """use_app's steps, as the capability emits them."""
+
+
+@dataclass(kw_only=True)
+class AppStepsEvent(AppSteps, CustomEvent):
+    """use_app's steps, as the frontend receives them."""
+
+
+class Answer(BaseModel):
+    """What the browser did with a command: the data it started from, unless it took no step, the data after each step, and why it stopped early."""
+
+    start: dict[str, Any] | None = None
+    states: list[dict[str, Any]]
+    failure: str | None = None
+
+
+class Commands:
+    """use_app commands waiting for the user's browser to answer, by session and command."""
+
+    def __init__(self) -> None:
+        self._waiting: dict[tuple[str, str], asyncio.Future[Answer]] = {}
+
+    def expect(self, session: str, command: str) -> asyncio.Future[Answer]:
+        waiting = asyncio.get_running_loop().create_future()
+        self._waiting[(session, command)] = waiting
+        return waiting
+
+    def waiting(self, session: str, command: str) -> bool:
+        return (session, command) in self._waiting
+
+    def answer(self, session: str, command: str, answer: Answer) -> bool:
+        """Hand the answer to the command waiting for it: whether one was."""
+        waiting = self._waiting.pop((session, command), None)
+        if waiting is None or waiting.done():
+            return False
+        waiting.set_result(answer)
+        return True
+
+    def drop(self, session: str, command: str) -> None:
+        self._waiting.pop((session, command), None)
 
 
 @dataclass
@@ -49,6 +111,10 @@ class ChatDeps:
     state: dict[str, Any] = field(default_factory=dict)
     # The app's data in the user's preview, or None for its initial data, and their presses since their last message.
     live: dict[str, Any] = field(default_factory=lambda: {"data": None, "presses": []})
+    session_id: str = ""
+    commands: Commands = field(default_factory=Commands)
+    # How long use_app waits for the user's browser, in seconds.
+    timeout: float = 30.0
 
 
 def shown(value: Any) -> str:
@@ -154,39 +220,56 @@ async def change_app(
     )
 
 
-async def try_app(ctx: RunContext[ChatDeps], steps: list[Step]) -> str:
-    """Play steps through the app on screen, from its initial data, and see the data after each.
+async def use_app(ctx: RunContext[ChatDeps], steps: list[Step]) -> str:
+    """Do steps in the app on the user's screen, as the user would, and see the data after each. The user sees them, and their data changes.
 
     Args:
-        steps: In order. A fill types a value into the input bound to a data path, e.g. {"fill": "/draft", "value": "milk"}. A press presses the button that sends an action, e.g. {"press": "add"}.
+        steps: In order. A fill types a value into the input bound to a data path, e.g. {"fill": "/draft", "value": "milk"}. A press presses the button that sends an action, e.g. {"press": "add"}; "item" picks the n-th such button, from 0, or from the end when negative.
     """
     app = ctx.deps.state.get("app")
     if app is None:
         return "There is no app yet."
-    played = await play(
-        ctx.deps.pool, App.model_validate(app), steps, Host(Fixture(), [])
+    deps = ctx.deps
+    command = uuid.uuid4().hex
+    answered = deps.commands.expect(deps.session_id, command)
+    try:
+        await ctx.emit(
+            AppStepsRequested(
+                command=command,
+                app_id=deps.state.get("app_id", ""),
+                steps=[step.model_dump(exclude_defaults=True) for step in steps],
+                deadline=time.time() + deps.timeout,
+            )
+        )
+        answer = await asyncio.wait_for(answered, deps.timeout)
+    except TimeoutError:
+        return "The app on the user's screen did not answer."
+    finally:
+        deps.commands.drop(deps.session_id, command)
+    latest = answer.states[-1] if answer.states else answer.start
+    if latest is not None:
+        deps.live["data"] = latest
+    lines = (
+        []
+        if answer.start is None
+        else [f"The app started with: {json.dumps(answer.start)}"]
     )
-    lines = [f"The app starts with: {json.dumps(app['data'])}"]
     lines += [
         f"After step {number}: {json.dumps(state)}"
-        for number, state in enumerate(played.states, 1)
+        for number, state in enumerate(answer.states, 1)
     ]
-    failure = played.failure
-    if failure is not None:
-        why = failure.message
-        if isinstance(failure, HandlerFailed):
-            why = f"handler '{failure.handler}': {why}"
-        lines.append(f"Step {len(played.states) + 1} failed: {why}")
+    if answer.failure is not None:
+        lines.append(f"Step {len(answer.states) + 1} failed: {answer.failure}")
     return "\n".join(lines)
 
 
 @dataclass
 class AppCapability(AbstractCapability[ChatDeps]):
-    """The session's one app: change_app, try_app, and instructions outlining the app on screen."""
+    """The session's one app: change_app, use_app, and instructions outlining the app on screen."""
 
     def get_toolset(self) -> FunctionToolset[ChatDeps]:
         # Each change replaces the app, so changes run one at a time, in order.
-        return FunctionToolset([change_app, try_app], sequential=True)
+        return FunctionToolset([change_app, use_app], sequential=True)
 
     def get_instructions(self) -> Callable[[RunContext[ChatDeps]], str]:
         return on_screen
@@ -194,9 +277,23 @@ class AppCapability(AbstractCapability[ChatDeps]):
 
 def chat_agent(model: Model) -> Agent[ChatDeps, str]:
     """An agent that talks with the user and makes their app with `change_app`."""
-    return Agent(
+    agent = Agent(
         model,
         deps_type=ChatDeps,
         instructions=INSTRUCTIONS,
         capabilities=[AppCapability()],
     )
+
+    # Capability events stay on the server: the steps reach the browser as a custom event.
+    @agent.on_event(AppStepsRequested)
+    async def forward(ctx: RunContext[ChatDeps], event: AppStepsRequested) -> None:
+        await ctx.emit(
+            AppStepsEvent(
+                command=event.command,
+                app_id=event.app_id,
+                steps=event.steps,
+                deadline=event.deadline,
+            )
+        )
+
+    return agent

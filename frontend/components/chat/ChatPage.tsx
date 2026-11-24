@@ -5,9 +5,11 @@ import type { Monty } from "@pydantic/monty/wasm";
 import Link from "next/link";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { AppPane, useOpening } from "@/components/AppPane";
+import type { Driver } from "@/components/Preview";
 import { Alert } from "@/components/ui/alert";
 import type { State } from "@/lib/app";
 import {
+	type Answer,
 	activeSession,
 	Backend,
 	rememberSession,
@@ -25,6 +27,7 @@ import {
 } from "@/lib/chat";
 import { LiveQueue } from "@/lib/live";
 import { useMonty } from "@/lib/monty";
+import { failureText, type Step } from "@/lib/play";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { SessionMenu } from "./SessionMenu";
@@ -34,6 +37,16 @@ import { SessionMenu } from "./SessionMenu";
  * holds the app's data: the page writes every change, so what it holds is at
  * least as new as any read.
  */
+/** Steps the agent takes in the app `app_id`, to answer by `deadline` (seconds since the epoch). */
+interface AppSteps {
+	command: string;
+	app_id: string;
+	steps: Step[];
+	deadline: number;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 function remember(known: Map<string, State>, stored: Session) {
 	const id = stored.state.app_id;
 	if (typeof id === "string" && stored.live_data !== null && !known.has(id))
@@ -44,11 +57,13 @@ function ChatSession({
 	backend,
 	pool,
 	initial,
+	pause,
 	onSessionChange,
 }: {
 	backend: Backend;
 	pool: Monty | undefined;
 	initial: Session;
+	pause: number;
 	onSessionChange: (id: string) => void;
 }) {
 	const sessionId = initial.id;
@@ -92,8 +107,10 @@ function ChatSession({
 	const known = useRef(new Map<string, State>());
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the stored data counts once, on mount
 	useEffect(() => remember(known.current, initial), []);
-	// Stop pressed while a message waits for the app's writes: it is not sent.
-	const stopped = useRef(false);
+	// The message being sent: Stop aborts it, and the agent's steps with it.
+	const sending = useRef<AbortController | null>(null);
+	// Each shown app's driver, by the app's id.
+	const drivers = useRef(new Map<string, Driver>());
 	// Each app's writes to the session, by the app's id.
 	const queues = useRef(new Map<string, LiveQueue>());
 	const queue = (id: string) => {
@@ -219,14 +236,55 @@ function ChatSession({
 		};
 	}, [sessionId, settle]);
 
+	const answer = async (command: string, body: Answer) => {
+		try {
+			await backend.answerSteps(sessionId, command, body);
+		} catch (error) {
+			setNotice(
+				`The agent's steps could not be reported: ${(error as Error).message}`,
+			);
+		}
+	};
+
+	// Takes the agent's steps on the app, once its preview shows, and answers with what the app did.
+	const takeSteps = async (asked: AppSteps, signal: AbortSignal) => {
+		const shown = (agent.state as { app_id?: string }).app_id;
+		if (shown !== asked.app_id) {
+			await answer(asked.command, {
+				states: [],
+				failure: "another app is on screen",
+			});
+			return;
+		}
+		const over = () => signal.aborted || Date.now() >= asked.deadline * 1000;
+		let driver = drivers.current.get(asked.app_id);
+		// ponytail: polls for the preview, which opens once the app validates.
+		while (driver === undefined) {
+			if (over()) return;
+			await sleep(50);
+			driver = drivers.current.get(asked.app_id);
+		}
+		const played = await driver(asked.steps, async () => {
+			await sleep(pause);
+			return !over();
+		});
+		if (over()) return;
+		await answer(asked.command, {
+			start: played.start,
+			states: played.states,
+			...(played.failure && { failure: failureText(played.failure) }),
+		});
+	};
+
 	const send = async (text: string) => {
 		setNotice(null);
 		setRunning(true);
-		stopped.current = false;
+		const sent = new AbortController();
+		sending.current = sent;
 		const saved = await Promise.all(
 			[...queues.current.values()].map((q) => q.flush()),
 		);
-		if (stopped.current) {
+		if (sent.signal.aborted) {
 			setRunning(false);
 			return;
 		}
@@ -240,7 +298,10 @@ function ChatSession({
 		changeDraft("");
 		const run = { runId: crypto.randomUUID(), text };
 		savePending(sessionId, run);
-		const outcome = await runTurn(agent, text, run.runId);
+		const outcome = await runTurn(agent, text, run.runId, (name, value) => {
+			if (name === "app_steps") void takeSteps(value as AppSteps, sent.signal);
+		});
+		sent.abort();
 		if (outcome.finished) {
 			settlePending(sessionId, run.runId);
 			try {
@@ -289,7 +350,7 @@ function ChatSession({
 					onDraftChange={changeDraft}
 					onSend={send}
 					onStop={() => {
-						stopped.current = true;
+						sending.current?.abort();
 						agent.abortRun();
 					}}
 					running={running}
@@ -309,6 +370,11 @@ function ChatSession({
 							queue(id).change(data);
 						}}
 						onPress={(id, action, context) => queue(id).press(action, context)}
+						onDriver={(id, driver) =>
+							driver
+								? drivers.current.set(id, driver)
+								: drivers.current.delete(id)
+						}
 					/>
 				)}
 			</section>
@@ -320,9 +386,12 @@ function ChatSession({
 export function ChatPage({
 	base,
 	wait,
+	pause = 400,
 }: {
 	base: string;
 	wait?: { ms: number; attempts: number };
+	/** The pause before each of the agent's steps in the app, in milliseconds. */
+	pause?: number;
 }) {
 	const [backend] = useState(() => new Backend(base, wait));
 	const pool = useMonty();
@@ -360,6 +429,7 @@ export function ChatPage({
 			backend={backend}
 			pool={pool}
 			initial={session}
+			pause={pause}
 			onSessionChange={(id) => load(backend.get(id))}
 		/>
 	);

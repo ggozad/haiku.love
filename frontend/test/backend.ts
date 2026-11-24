@@ -45,6 +45,9 @@ export class FakeBackend {
 	failLive = 0;
 	// Live writes answer once this gate opens.
 	liveGate: Promise<void> = Promise.resolve();
+	// Each answer to the agent's steps, and whether the next ones are refused.
+	answers: { session: string; command: string; body: Json }[] = [];
+	failAnswer = false;
 	private server: Server | null = null;
 	private count = 0;
 	url = "";
@@ -130,7 +133,18 @@ export class FakeBackend {
 			this.json(response, 404, { detail: `no session ${rawId}` });
 			return;
 		}
-		if (rest === "live") {
+		if (rest === "steps") {
+			if (this.failAnswer) {
+				this.json(response, 404, { detail: "no command waits" });
+				return;
+			}
+			this.answers.push({
+				session: session.id,
+				command: decodeURIComponent(app),
+				body: JSON.parse(text),
+			});
+			response.writeHead(204).end();
+		} else if (rest === "live") {
 			const body = JSON.parse(text) as { data?: Json; presses: Json[] };
 			this.liveWrites.push(body);
 			if (this.failLive > 0) {

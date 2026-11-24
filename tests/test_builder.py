@@ -91,22 +91,22 @@ async def test_chat_model_sends_the_chat_one_system_message(
             sent.append(
                 json.loads(self.rfile.read(int(self.headers["content-length"])))
             )
-            reply = {
+            chunk = {
                 "id": "c",
-                "object": "chat.completion",
+                "object": "chat.completion.chunk",
                 "created": 0,
                 "model": "m",
                 "choices": [
                     {
                         "index": 0,
                         "finish_reason": "stop",
-                        "message": {"role": "assistant", "content": "Hello."},
+                        "delta": {"role": "assistant", "content": "Hello."},
                     }
                 ],
             }
-            body = json.dumps(reply).encode()
+            body = f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n".encode()
             self.send_response(200)
-            self.send_header("content-type", "application/json")
+            self.send_header("content-type", "text/event-stream")
             self.send_header("content-length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)

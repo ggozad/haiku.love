@@ -12,6 +12,7 @@ from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
     ToolCallPart,
+    ToolReturnPart,
     UserPromptPart,
 )
 from pydantic_ai.models import Model
@@ -573,3 +574,70 @@ async def test_cancelling_a_kept_alive_stream_mid_wait_closes_its_source() -> No
         await consumer
 
     assert closed == [True]
+
+
+def test_the_browser_answers_the_steps_of_use_app(
+    client_for: Any, builder_replying: Any
+) -> None:
+    returned: list[str] = []
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        last = messages[-1]
+        if isinstance(last, ModelRequest) and isinstance(last.parts[0], ToolReturnPart):
+            returned.append(str(last.parts[0].content))
+            yield "Done."
+            return
+        yield {0: DeltaToolCall("use_app", '{"steps": [{"press": "add"}]}')}
+
+    build, _ = builder_replying("tool")
+    client = client_for(FunctionModel(stream_function=stream), build)
+    session = new_session(client)
+    store = store_of(client)
+    portal = client.portal
+    assert portal is not None
+    first = {"id": "u0", "role": "user", "content": "A todo list."}
+    portal.call(
+        store.commit_turn, session, "r0", first, [], {"app": EXAMPLE, "app_id": "a1"}
+    )
+
+    asked: list[dict[str, Any]] = []
+    with client.stream(
+        "POST",
+        "/v1/chat/stream",
+        json=run_input(session, "Add one.", [first]),
+        headers={"accept": "text/event-stream"},
+    ) as response:
+        for line in response.iter_lines():
+            if not line.startswith("data: "):
+                continue
+            event = json.loads(line.removeprefix("data: "))
+            if event["type"] == "CUSTOM" and event["name"] == "app_steps":
+                asked.append(event["value"])
+                answered = client.post(
+                    f"/api/sessions/{session}/steps/{event['value']['command']}",
+                    json={"start": {"n": 0}, "states": [{"n": 1}]},
+                )
+                assert answered.status_code == 204
+
+    [steps] = asked
+    assert (steps["app_id"], steps["steps"]) == ("a1", [{"press": "add"}])
+    assert returned == ['The app started with: {"n": 0}\nAfter step 1: {"n": 1}']
+
+
+def test_an_answer_no_command_waits_for_is_refused(
+    client_for: Any, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, _ = chat_replying("Hi.")
+    build, _ = builder_replying("tool")
+    client = client_for(talk, build)
+    session = new_session(client)
+
+    unknown = client.post(
+        f"/api/sessions/{session}/steps/c1", json={"start": {}, "states": []}
+    )
+    malformed = client.post(f"/api/sessions/{session}/steps/c1", json={"start": 1})
+
+    assert unknown.status_code == 404
+    assert malformed.status_code == 422

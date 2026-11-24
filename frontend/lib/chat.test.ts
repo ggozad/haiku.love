@@ -63,16 +63,17 @@ describe("segments", () => {
 describe("activitySummary", () => {
 	const reasoning: Step = { kind: "reasoning", id: "r", content: "" };
 	const build: Step = { kind: "call", call: call("c1") };
-	const attempt: Step = { kind: "call", call: call("t1", STEPS, "try_app") };
+	const use: Step = { kind: "call", call: call("t1", STEPS, "use_app") };
 
 	test.each([
 		[[reasoning], "Reasoning"],
 		[[reasoning, build], "Changed the app"],
 		[[build, build], "2 changes"],
-		[[attempt], "Tried the app"],
-		[[attempt, attempt], "2 tries"],
-		[[build, attempt], "Changed the app, tried it"],
-		[[build, build, attempt, attempt], "2 changes, 2 tries"],
+		[[use], "Used the app"],
+		[[use, use], "Used the app twice"],
+		[[use, use, use], "Used the app 3 times"],
+		[[build, use], "Changed the app, used it"],
+		[[build, build, use, use], "2 changes, used it twice"],
 	])("summarises %#", (steps, summary) => {
 		expect(activitySummary(steps as Step[])).toBe(summary);
 	});
@@ -83,8 +84,8 @@ describe("callDescription", () => {
 		expect(callDescription(call("c1"))).toBe("A counter.");
 	});
 
-	test("is the steps a try took", () => {
-		expect(callDescription(call("t1", STEPS, "try_app"))).toBe(
+	test("is the steps a use took", () => {
+		expect(callDescription(call("t1", STEPS, "use_app"))).toBe(
 			'Fill /draft with "milk", press add',
 		);
 	});
@@ -120,11 +121,25 @@ function agent(run: TurnAgent["runAgent"]): TurnAgent & { log: Message[][] } {
 	return self;
 }
 
+const ignore = () => {};
+
 describe("runTurn", () => {
+	test("hands each custom event on", async () => {
+		const got: [string, unknown][] = [];
+		const a = agent(async (_, s) => {
+			s.onCustomEvent({ event: { name: "app_steps", value: { n: 1 } } });
+			s.onRunFinishedEvent();
+		});
+
+		await runTurn(a, "Hi.", "r1", (name, value) => got.push([name, value]));
+
+		expect(got).toEqual([["app_steps", { n: 1 }]]);
+	});
+
 	test("keeps a finished run", async () => {
 		const a = agent(async (_, s) => s.onRunFinishedEvent());
 
-		expect(await runTurn(a, "Hi.", "r1")).toEqual({ finished: true });
+		expect(await runTurn(a, "Hi.", "r1", ignore)).toEqual({ finished: true });
 		expect(a.messages).toHaveLength(1);
 	});
 
@@ -133,7 +148,7 @@ describe("runTurn", () => {
 			s.onRunErrorEvent({ event: { message: "lost" } }),
 		);
 
-		expect(await runTurn(a, "Hi.", "r1")).toEqual({
+		expect(await runTurn(a, "Hi.", "r1", ignore)).toEqual({
 			finished: false,
 			failure: "lost",
 		});
@@ -146,7 +161,7 @@ describe("runTurn", () => {
 			s.onRunErrorEvent({ event: { message: "aborted", code: "abort" } }),
 		);
 
-		expect(await runTurn(a, "Hi.", "r1")).toEqual({
+		expect(await runTurn(a, "Hi.", "r1", ignore)).toEqual({
 			finished: false,
 			failure: null,
 		});
@@ -158,7 +173,7 @@ describe("runTurn", () => {
 		});
 		a.state = undefined;
 
-		expect(await runTurn(a, "Hi.", "r1")).toEqual({
+		expect(await runTurn(a, "Hi.", "r1", ignore)).toEqual({
 			finished: false,
 			failure: "HTTP 500",
 		});

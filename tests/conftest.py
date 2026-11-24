@@ -33,11 +33,11 @@ Output = Literal["tool", "native", "express"]
 # A builder's reply: an App as the route writes it, or raw text.
 BuilderReply = dict[str, Any] | str
 # A tool call in a chat turn: change_app's request, ("start over", request),
-# or ("try", steps) for try_app.
+# or ("use", steps) for use_app.
 ChatCall = (
     str
     | tuple[Literal["start over"], str]
-    | tuple[Literal["try"], list[dict[str, Any]]]
+    | tuple[Literal["use"], list[dict[str, Any]]]
 )
 # A chat turn: a text reply, or the change_app calls of one response.
 ChatTurn = str | list[ChatCall]
@@ -74,8 +74,8 @@ def builder_replying() -> Callable[..., Scripted]:
 def tool_call(call: ChatCall) -> tuple[str, dict[str, Any]]:
     if isinstance(call, str):
         return "change_app", {"request": call}
-    if call[0] == "try":
-        return "try_app", {"steps": call[1]}
+    if call[0] == "use":
+        return "use_app", {"steps": call[1]}
     return "change_app", {"request": call[1], "start_over": True}
 
 

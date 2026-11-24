@@ -3,7 +3,8 @@ import { Monty } from "@pydantic/monty/wasm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { parse } from "yaml";
 import type { App, Component } from "./app";
-import { play, type Step } from "./play";
+import { failureText, play, type Step } from "./play";
+import { HandlerFailed } from "./runtime";
 
 const ROOT = new URL("../../", import.meta.url);
 
@@ -522,3 +523,17 @@ function modalApp(where: string): App {
 		},
 	};
 }
+
+describe("failureText", () => {
+	test("names a failing handler", () => {
+		expect(
+			failureText(new HandlerFailed("go", "raised", "ZeroDivisionError")),
+		).toBe("handler 'go': ZeroDivisionError");
+	});
+
+	test("is the message of a step the app refused", () => {
+		expect(failureText({ kind: "unreachable", step: 0, message: "no" })).toBe(
+			"no",
+		);
+	});
+});

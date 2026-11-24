@@ -2,6 +2,13 @@ import type { Message } from "@ag-ui/client";
 import type { State } from "./app";
 import type { LiveWrite } from "./live";
 
+/** What the app did with the agent's steps: its data before them, unless it took none, its data after each, and why they stopped early. */
+export interface Answer {
+	start?: State;
+	states: State[];
+	failure?: string;
+}
+
 export interface SessionSummary {
 	id: string;
 	title: string;
@@ -97,6 +104,23 @@ export class Backend {
 				method: "PUT",
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify(body),
+			},
+		);
+		if (!response.ok) await decoded(response);
+	}
+
+	/** Answers the agent's steps `command` with what the app did. */
+	async answerSteps(
+		id: string,
+		command: string,
+		answer: Answer,
+	): Promise<void> {
+		const response = await fetch(
+			`${this.session(id)}/steps/${encodeURIComponent(command)}`,
+			{
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(answer),
 			},
 		);
 		if (!response.ok) await decoded(response);

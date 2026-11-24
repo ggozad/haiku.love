@@ -4,6 +4,7 @@ import type { Monty } from "@pydantic/monty/wasm";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { type App, type State, validationErrors } from "@/lib/app";
+import type { Driver } from "./Preview";
 
 // The renderer's custom elements need a browser, so the server never loads them.
 const Preview = dynamic(() => import("./Preview").then((m) => m.Preview), {
@@ -83,8 +84,8 @@ export function useOpening(): Opening {
 
 /**
  * Why the app cannot open, or its preview. `folded` folds the preview's data
- * and Reset away. An app opened with a live id reports its data changes and
- * presses under that id.
+ * and Reset away. An app opened with a live id reports its data changes,
+ * presses and driver under that id.
  */
 export function AppPane({
 	opening,
@@ -92,12 +93,14 @@ export function AppPane({
 	folded = false,
 	onChange,
 	onPress,
+	onDriver,
 }: {
 	opening: Opening;
 	pool: Monty;
 	folded?: boolean;
 	onChange?: (id: string, data: State) => void;
 	onPress?: (id: string, action: string, context: State) => void;
+	onDriver?: (id: string, driver: Driver | undefined) => void;
 }) {
 	const live = opening.opened?.live;
 	return (
@@ -121,6 +124,7 @@ export function AppPane({
 					onPress={
 						live && ((action, context) => onPress?.(live.id, action, context))
 					}
+					onDriver={live && ((driver) => onDriver?.(live.id, driver))}
 				/>
 			)}
 		</main>

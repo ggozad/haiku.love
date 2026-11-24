@@ -94,8 +94,47 @@ export async function play(
 		sent.push(action);
 	});
 	rendering.processMessages(operations(app));
-	// The app passed validationErrors(), so its surface and root exist.
+	// The app passed validationErrors(), so its surface exists.
 	const surface = rendering.model.getSurface(SURFACE_ID) as SurfaceModel;
+	return drive(app, script, {
+		surface,
+		sent,
+		async run(action) {
+			const result = await act(
+				pool,
+				app,
+				structuredClone(surface.dataModel.get("/")),
+				action.name,
+				action.context as State,
+			);
+			if (result instanceof HandlerFailed) return result;
+			rendering.processMessages([
+				message("updateDataModel", { path: "/", value: result }),
+			]);
+		},
+	});
+}
+
+/** A rendered surface for steps to drive. */
+export interface Driven {
+	surface: SurfaceModel;
+	/** Where the surface's processor puts each action it sends. */
+	sent: ActionPayload[];
+	/** Runs an action's handler into the surface's data: the failure, if any. */
+	run(action: ActionPayload): Promise<HandlerFailed | undefined>;
+}
+
+/**
+ * Take the steps on a rendered surface of the app. `before` runs before each
+ * step, and the steps stop early, with no failure, once it returns false.
+ */
+export async function drive(
+	app: App,
+	script: Step[],
+	driven: Driven,
+	before: () => Promise<boolean> = async () => true,
+): Promise<Played> {
+	const { surface, sent } = driven;
 	const resolver = new NodeResolver(surface, basicCatalog);
 	const root = peekValue(resolver.rootNode) as ComponentNode;
 	const names = new Map(
@@ -155,22 +194,12 @@ export async function play(
 		if (sent.length === 0) {
 			return unreachable(index, `the renderer rejected '${step.press}'`);
 		}
-		const result = await act(
-			pool,
-			app,
-			state(),
-			step.press,
-			sent[0].context as State,
-		);
-		if (result instanceof HandlerFailed) return result;
-		rendering.processMessages([
-			message("updateDataModel", { path: "/", value: result }),
-		]);
-		return undefined;
+		return driven.run(sent[0]);
 	}
 
 	const states: State[] = [];
 	for (const [index, step] of script.entries()) {
+		if (!(await before())) break;
 		let failure: Failure | undefined;
 		try {
 			failure = await take(index, step);
@@ -182,6 +211,13 @@ export async function play(
 		states.push(state());
 	}
 	return { state: state(), states };
+}
+
+/** One line on why the steps stopped. */
+export function failureText(failure: Failure): string {
+	return failure instanceof HandlerFailed
+		? `handler '${failure.handler}': ${failure.message}`
+		: failure.message;
 }
 
 function unreachable(step: number, message: string): NotReachable {

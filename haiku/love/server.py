@@ -20,7 +20,7 @@ from starlette.responses import PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 from haiku.love.builder import builder, chat_model
-from haiku.love.chat import ChatDeps, chat_agent
+from haiku.love.chat import Answer, ChatDeps, Commands, chat_agent
 from haiku.love.config import load_config
 from haiku.love.sessions import Sessions, default_path
 from haiku.love.sessions import routes as session_routes
@@ -154,10 +154,11 @@ def create_app(
     retries: int = 3,
     keepalive: float = 15.0,
 ) -> Starlette:
-    """The chat over AG-UI at `POST /v1/chat/stream`, and the session routes over the store at `sessions`."""
+    """The chat over AG-UI at `POST /v1/chat/stream`, the browser's answers to use_app, and the session routes over the store at `sessions`."""
     talker = chat_agent(chat)
     maker = builder(build, retries, output)
     holder: dict[str, AsyncMonty] = {}
+    commands = Commands()
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncGenerator[None]:
@@ -173,7 +174,13 @@ def create_app(
         except ValidationError as error:
             return PlainTextResponse(str(error), status_code=422)
         accept = request.headers.get("accept")
-        deps = ChatDeps(pool=holder["pool"], builder=maker, output=output)
+        deps = ChatDeps(
+            pool=holder["pool"],
+            builder=maker,
+            output=output,
+            session_id=run_input.thread_id,
+            commands=commands,
+        )
         adapter, events = await start_turn(
             request.app.state.sessions, talker, deps, run_input, accept
         )
@@ -183,8 +190,24 @@ def create_app(
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
+    async def answer(request: Request) -> Response:
+        try:
+            answered = Answer.model_validate_json(await request.body())
+        except ValidationError as error:
+            return PlainTextResponse(str(error), status_code=422)
+        params = request.path_params
+        if not commands.answer(params["session_id"], params["command"], answered):
+            raise HTTPException(404, "no use_app command waits for that answer")
+        return Response(status_code=204)
+
     return Starlette(
-        routes=[Route("/v1/chat/stream", stream, methods=["POST"]), *session_routes],
+        routes=[
+            Route("/v1/chat/stream", stream, methods=["POST"]),
+            Route(
+                "/api/sessions/{session_id}/steps/{command}", answer, methods=["POST"]
+            ),
+            *session_routes,
+        ],
         lifespan=lifespan,
     )
 

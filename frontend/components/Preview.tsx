@@ -13,7 +13,20 @@ import {
 	type State,
 	SURFACE_ID,
 } from "@/lib/app";
+import { drive, type Played, type Step } from "@/lib/play";
 import { act, HandlerFailed } from "@/lib/runtime";
+
+const ignore = () => {};
+
+/**
+ * Takes steps on the preview, in turn with the user's presses, and gives the
+ * data it started from and the data after each step. `before` runs before
+ * each step, and the steps stop once it returns false.
+ */
+export type Driver = (
+	steps: Step[],
+	before: () => Promise<boolean>,
+) => Promise<Played & { start: State }>;
 
 interface Props {
 	app: App;
@@ -26,8 +39,10 @@ interface Props {
 	start?: State;
 	/** Each change of the data model. */
 	onChange?: (data: State) => void;
-	/** Each press, with its context, once its handler has run or failed. */
+	/** Each press of the user's, with its context, once its handler has run or failed. */
 	onPress?: (action: string, context: State) => void;
+	/** The preview's driver once it renders, and undefined once it goes. */
+	onDriver?: (driver: Driver | undefined) => void;
 }
 
 /** An app's surface with its handlers on Monty, its data model and its last handler failure. */
@@ -39,21 +54,35 @@ export function Preview({
 	start,
 	onChange,
 	onPress,
+	onDriver,
 }: Props) {
+	// The actions a driven surface sends, while a driver takes steps.
+	const sent = useRef<ActionPayload[] | null>(null);
 	const [rendering] = useState(() => {
-		const created = processor((action) => run(action));
+		const created = processor((action) => {
+			if (sent.current) sent.current.push(action);
+			else return run(action);
+		});
 		created.processMessages(operations({ ...app, data: start ?? app.data }));
 		return created;
 	});
 	const surface = rendering.model.getSurface(SURFACE_ID) as SurfaceModel;
 	const [state, setState] = useState<State>(start ?? app.data);
 	// The latest callbacks, read when the data model changes or a press lands.
-	const report = useRef({ onChange, onPress });
+	const report = useRef({ onChange, onPress, onDriver });
 	useEffect(() => {
-		report.current = { onChange, onPress };
+		report.current = { onChange, onPress, onDriver };
 	});
 	const [failure, setFailure] = useState<HandlerFailed>();
 	const [busy, setBusy] = useState(false);
+	const [driving, setDriving] = useState(false);
+	// The user's presses and the driver's steps, one at a time, in order.
+	const turns = useRef(Promise.resolve());
+	const inTurn = <T,>(task: () => Promise<T>): Promise<T> => {
+		const done = turns.current.then(task);
+		turns.current = done.then(ignore, ignore);
+		return done;
+	};
 	// A result from an earlier generation, before a reset or unmount, is dropped.
 	const generation = useRef(0);
 
@@ -69,27 +98,69 @@ export function Preview({
 		};
 	}, [surface]);
 
-	async function run(action: ActionPayload) {
-		const current = generation.current;
-		setBusy(true);
-		const result = await act(
+	const handled = (action: ActionPayload) =>
+		act(
 			pool,
 			app,
 			structuredClone(surface.dataModel.get("/")),
 			action.name,
 			action.context as State,
 		);
-		if (current !== generation.current) return;
-		report.current.onPress?.(action.name, action.context as State);
-		if (result instanceof HandlerFailed) {
-			setFailure(result);
-		} else {
-			rendering.processMessages([
-				message("updateDataModel", { path: "/", value: result }),
-			]);
-		}
-		setBusy(false);
+
+	const update = (value: State) =>
+		rendering.processMessages([
+			message("updateDataModel", { path: "/", value }),
+		]);
+
+	function run(action: ActionPayload) {
+		setBusy(true);
+		return inTurn(async () => {
+			const current = generation.current;
+			const result = await handled(action);
+			if (current !== generation.current) return;
+			report.current.onPress?.(action.name, action.context as State);
+			if (result instanceof HandlerFailed) setFailure(result);
+			else update(result);
+			setBusy(false);
+		});
 	}
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: one driver per preview
+	useEffect(() => {
+		const driver: Driver = (steps, before) =>
+			inTurn(async () => {
+				setBusy(true);
+				setDriving(true);
+				const start = structuredClone(surface.dataModel.get("/"));
+				sent.current = [];
+				try {
+					const played = await drive(
+						app,
+						steps,
+						{
+							surface,
+							sent: sent.current,
+							async run(action) {
+								const result = await handled(action);
+								if (result instanceof HandlerFailed) {
+									setFailure(result);
+									return result;
+								}
+								update(result);
+							},
+						},
+						before,
+					);
+					return { ...played, start };
+				} finally {
+					sent.current = null;
+					setBusy(false);
+					setDriving(false);
+				}
+			});
+		report.current.onDriver?.(driver);
+		return () => report.current.onDriver?.(undefined);
+	}, [surface]);
 
 	function reset() {
 		generation.current += 1;
@@ -128,6 +199,7 @@ export function Preview({
 			<button
 				type="button"
 				className="rounded border px-3 py-1"
+				disabled={driving}
 				onClick={reset}
 			>
 				Reset

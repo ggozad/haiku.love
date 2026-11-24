@@ -50,8 +50,25 @@ function gate(): { promise: Promise<void>; open: () => void } {
 	return { promise, open };
 }
 
-function page() {
-	return render(<ChatPage base={backend.url} wait={WAIT} />);
+function page(pause = 0) {
+	return render(<ChatPage base={backend.url} wait={WAIT} pause={pause} />);
+}
+
+function steps(
+	app_id: string,
+	press: string[],
+	seconds = 30,
+): { type: string; name: string; value: object } {
+	return {
+		type: "CUSTOM",
+		name: "app_steps",
+		value: {
+			command: "c1",
+			app_id,
+			steps: press.map((name) => ({ press: name })),
+			deadline: Date.now() / 1000 + seconds,
+		},
+	};
 }
 
 async function ready() {
@@ -492,6 +509,143 @@ describe("ChatPage", () => {
 		expect(backend.liveWrites).toHaveLength(2);
 		expect(backend.bodies).toHaveLength(1);
 		expect(box().value).toBe("What did I do?");
+	});
+
+	test("takes the agent's steps on the app the user sees, and answers with the data", async () => {
+		const session = backend.add();
+		const answered = gate();
+		const build = built("b1", "A counter.", COUNTER);
+		backend.runs.push({
+			before: [...build.events, steps("b1", ["increment", "increment"])],
+			gate: answered.promise,
+		});
+		page();
+		await ready();
+
+		send("A counter.");
+
+		await waitFor(() => expect(backend.answers).toHaveLength(1));
+		expect(backend.answers[0]).toEqual({
+			session: session.id,
+			command: "c1",
+			body: { start: { count: 0 }, states: [{ count: 1 }, { count: 2 }] },
+		});
+		expect(state()).toEqual({ count: 2 });
+		await waitFor(() =>
+			expect(backend.live.get(`${session.id}/b1`)?.data).toEqual({ count: 2 }),
+		);
+		expect(backend.live.get(`${session.id}/b1`)?.presses).toEqual([]);
+		answered.open();
+	});
+
+	test("answers with the step that failed", async () => {
+		backend.add({ state: { app: COUNTER, app_id: "a1" } });
+		backend.runs.push({
+			before: [steps("a1", ["increment", "nope"])],
+			gate: gate().promise,
+		});
+		page();
+		await ready();
+
+		send("Try it.");
+
+		await waitFor(() => expect(backend.answers).toHaveLength(1));
+		expect(backend.answers[0].body).toEqual({
+			start: { count: 0 },
+			states: [{ count: 1 }],
+			failure: "no component sends 'nope'",
+		});
+	});
+
+	test("stops the agent's steps when the user stops the reply", async () => {
+		backend.add({ state: { app: COUNTER, app_id: "a1" } });
+		backend.runs.push({
+			before: [steps("a1", ["increment", "increment"])],
+			gate: gate().promise,
+		});
+		page(300);
+		await ready();
+
+		send("Try it.");
+		await waitFor(() => expect(state()).toEqual({ count: 1 }));
+		fireEvent.click(screen.getByLabelText("Stop"));
+
+		await new Promise((resolve) => setTimeout(resolve, 400));
+		expect(state()).toEqual({ count: 1 });
+		expect(backend.answers).toEqual([]);
+	});
+
+	test("answers steps for an app that is not on screen at once", async () => {
+		backend.add({ state: { app: COUNTER, app_id: "a1" } });
+		backend.runs.push({
+			before: [steps("b9", ["increment"])],
+			gate: gate().promise,
+		});
+		page();
+		await ready();
+
+		send("Try it.");
+
+		await waitFor(() => expect(backend.answers).toHaveLength(1));
+		expect(backend.answers[0].body).toEqual({
+			states: [],
+			failure: "another app is on screen",
+		});
+		expect(state()).toEqual({ count: 0 });
+	});
+
+	test("leaves steps for an app whose preview never opens unanswered", async () => {
+		backend.add({ state: { app: { data: {} }, app_id: "a1" } });
+		backend.runs.push({
+			before: [steps("a1", ["increment"], 0.1)],
+			gate: gate().promise,
+		});
+		page();
+		await ready();
+
+		send("Try it.");
+
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(backend.answers).toEqual([]);
+	});
+
+	test("leaves other custom events alone", async () => {
+		backend.add({ state: { app: COUNTER, app_id: "a1" } });
+		const answer = said("m1", "Done.");
+		backend.runs.push({
+			before: [
+				{ ...steps("a1", ["increment"]), name: "progress" },
+				...answer.events,
+			],
+			commit: {
+				messages: [answer.message],
+				state: { app: COUNTER, app_id: "a1" },
+			},
+		});
+		page();
+		await ready();
+
+		send("Try it.");
+
+		await screen.findByText("Done.");
+		await screen.findByTestId("state");
+		expect(state()).toEqual({ count: 0 });
+		expect(backend.answers).toEqual([]);
+	});
+
+	test("says when the answer to the agent's steps could not be sent", async () => {
+		backend.add({ state: { app: COUNTER, app_id: "a1" } });
+		backend.failAnswer = true;
+		backend.runs.push({
+			before: [steps("a1", ["increment"])],
+			gate: gate().promise,
+		});
+		page();
+		await ready();
+
+		send("Try it.");
+
+		await screen.findByText(/The agent's steps could not be reported/);
 	});
 
 	test("opens the remembered session, with its app", async () => {

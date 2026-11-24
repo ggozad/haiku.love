@@ -1,7 +1,6 @@
 import asyncio
-import copy
 import json
-from collections.abc import Callable
+from collections.abc import AsyncIterable, Callable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -12,7 +11,6 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
-    TextPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
@@ -22,7 +20,15 @@ from pydantic_monty import AsyncMonty
 
 from haiku.love.app import CATALOG
 from haiku.love.builder import EXAMPLE, builder, edit_description, prompt, rejection
-from haiku.love.chat import INSTRUCTIONS, ChatDeps, chat_agent, outline
+from haiku.love.chat import (
+    INSTRUCTIONS,
+    Answer,
+    AppStepsEvent,
+    ChatDeps,
+    Commands,
+    chat_agent,
+    outline,
+)
 from haiku.love.express import to_reply
 
 Output = Literal["tool", "native", "express"]
@@ -175,24 +181,23 @@ async def test_a_second_change_in_one_response_sees_the_first(
     assert deps.state["app"] == COUNTER
 
 
+def instructions(said: list[list[ModelMessage]]) -> list[str | None]:
+    return [
+        messages[-1].instructions
+        for messages in said
+        if isinstance(messages[-1], ModelRequest)
+    ]
+
+
 async def test_the_instructions_name_the_app_on_screen(
-    pool: AsyncMonty, builder_replying: Any
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
 ) -> None:
-    seen: list[str | None] = []
-
-    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        seen.append(info.instructions)
-        if len(seen) == 1:
-            return ModelResponse(
-                parts=[ToolCallPart("change_app", {"request": "A todo list."})]
-            )
-        return ModelResponse(parts=[TextPart("Done.")])
-
+    talk, said = chat_replying(["A todo list."], "Done.")
     build, _ = builder_replying("tool", EXAMPLE)
 
-    await chat(pool, FunctionModel(respond), build)
+    await chat(pool, talk, build)
 
-    before, after = seen
+    before, after = instructions(said)
     assert before is not None and "There is no app yet." in before
     assert after is not None
     assert (
@@ -202,14 +207,9 @@ async def test_the_instructions_name_the_app_on_screen(
 
 
 async def test_the_instructions_show_the_live_data_and_the_users_presses(
-    pool: AsyncMonty, builder_replying: Any
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
 ) -> None:
-    seen: list[str | None] = []
-
-    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        seen.append(info.instructions)
-        return ModelResponse(parts=[TextPart("I see.")])
-
+    talk, said = chat_replying("I see.")
     build, _ = builder_replying("tool")
     live = {
         "data": {"draft": "", "items": [{"text": "milk", "done": False}]},
@@ -219,15 +219,15 @@ async def test_the_instructions_show_the_live_data_and_the_users_presses(
         ],
     }
 
-    await chat(pool, FunctionModel(respond), build, state={"app": EXAMPLE}, live=live)
+    await chat(pool, talk, build, state={"app": EXAMPLE}, live=live)
 
-    [instructions] = seen
-    assert instructions is not None
+    [seen] = instructions(said)
+    assert seen is not None
     assert (
         'Its data now: {"draft": "", "items": [{"text": "milk", "done": false}]}.\n'
         "Since your last message the user pressed: "
         'add {"text": "milk"}, toggle {"id": 1}.'
-    ) in instructions
+    ) in seen
 
 
 async def test_a_change_that_leaves_the_app_as_it_was_keeps_its_id_and_data(
@@ -267,65 +267,132 @@ async def test_a_change_gives_the_app_a_new_id_and_starts_its_data_afresh(
 ADD_MILK = [{"fill": "/draft", "value": "milk"}, {"press": "add"}]
 
 
-async def test_trying_the_app_shows_the_data_after_each_step(
+class Browser(Commands):
+    """Commands answered by a stand-in for the user's browser, as soon as they wait."""
+
+    def __init__(self, answer: dict[str, Any] | None) -> None:
+        super().__init__()
+        self.reply = answer
+
+    def expect(self, session: str, command: str) -> "asyncio.Future[Answer]":
+        waiting = super().expect(session, command)
+        if self.reply is not None:
+            reply = Answer.model_validate(self.reply)
+            asyncio.get_running_loop().call_soon(self.answer, session, command, reply)
+        return waiting
+
+
+async def use(
+    pool: AsyncMonty,
+    talk: FunctionModel,
+    build: FunctionModel,
+    browser: Commands,
+    state: dict[str, Any] | None = None,
+    timeout: float = 5.0,
+) -> tuple[ChatDeps, list[AppStepsEvent]]:
+    deps = ChatDeps(
+        pool=pool,
+        builder=builder(build),
+        state=state or {},
+        session_id="s1",
+        commands=browser,
+        timeout=timeout,
+    )
+    sent: list[AppStepsEvent] = []
+
+    async def watch(_: Any, events: AsyncIterable[Any]) -> None:
+        async for event in events:
+            if isinstance(event, AppStepsEvent):
+                sent.append(event)
+
+    await chat_agent(talk).run("Add milk.", deps=deps, event_stream_handler=watch)
+    return deps, sent
+
+
+async def test_using_the_app_sends_the_steps_to_the_browser_and_returns_its_answer(
     pool: AsyncMonty, chat_replying: Any, builder_replying: Any
 ) -> None:
-    talk, said = chat_replying([("try", ADD_MILK)], "It adds items.")
-    build, built = builder_replying("tool")
-    app = copy.deepcopy(EXAMPLE)
+    talk, said = chat_replying([("use", ADD_MILK)], "Added.")
+    build, _ = builder_replying("tool")
+    milk = {"draft": "", "items": [{"text": "milk", "done": False}]}
+    browser = Browser(
+        {
+            "start": {"draft": "", "items": []},
+            "states": [{"draft": "milk", "items": []}, milk],
+        }
+    )
 
-    _, deps = await chat(pool, talk, build, state={"app": app})
+    deps, sent = await use(pool, talk, build, browser, {"app": EXAMPLE, "app_id": "a1"})
 
+    [event] = sent
+    assert (event.app_id, event.steps) == ("a1", ADD_MILK)
+    assert event.deadline > 0
     assert tool_returns(said[1]) == [
-        'The app starts with: {"draft": "", "items": []}\n'
+        'The app started with: {"draft": "", "items": []}\n'
         'After step 1: {"draft": "milk", "items": []}\n'
         'After step 2: {"draft": "", "items": [{"text": "milk", "done": false}]}'
     ]
-    assert deps.state == {"app": EXAMPLE}
-    assert built == []
+    assert deps.live["data"] == milk
+    assert not browser.waiting("s1", event.command)
 
 
-async def test_trying_the_app_reports_the_step_that_failed(
+async def test_using_the_app_reports_the_step_that_failed(
     pool: AsyncMonty, chat_replying: Any, builder_replying: Any
 ) -> None:
-    raising = {
-        **EXAMPLE,
-        "handlers": {"add": "def handle(state, event):\n    return 1 / 0\n"},
-    }
-    talk, said = chat_replying([("try", ADD_MILK)], "It is broken.")
+    talk, said = chat_replying([("use", [{"press": "remove"}])], "No.")
     build, _ = builder_replying("tool")
+    browser = Browser(
+        {"start": {"count": 2}, "states": [], "failure": "no component sends 'remove'"}
+    )
 
-    _, deps = await chat(pool, talk, build, state={"app": copy.deepcopy(raising)})
+    deps, _ = await use(pool, talk, build, browser, {"app": COUNTER, "app_id": "a1"})
 
-    [returned] = tool_returns(said[1])
-    *_, failed = returned.splitlines()
-    assert failed.startswith("Step 2 failed: handler 'add': ")
-    assert "ZeroDivisionError" in failed
-    assert deps.state == {"app": raising}
+    assert tool_returns(said[1]) == [
+        'The app started with: {"count": 2}\n'
+        "Step 1 failed: no component sends 'remove'"
+    ]
+    assert deps.live["data"] == {"count": 2}
 
 
-async def test_trying_a_step_that_cannot_be_taken_says_why(
+async def test_using_the_app_while_another_app_is_on_screen_says_so(
     pool: AsyncMonty, chat_replying: Any, builder_replying: Any
 ) -> None:
-    talk, said = chat_replying([("try", [{"press": "remove"}])], "No.")
+    talk, said = chat_replying([("use", ADD_MILK)], "Another app is showing.")
     build, _ = builder_replying("tool")
+    browser = Browser({"states": [], "failure": "another app is on screen"})
 
-    await chat(pool, talk, build, state={"app": EXAMPLE})
+    deps, _ = await use(pool, talk, build, browser, {"app": EXAMPLE, "app_id": "a1"})
 
-    [returned] = tool_returns(said[1])
-    assert returned.splitlines()[-1] == "Step 1 failed: no component sends 'remove'"
+    assert tool_returns(said[1]) == ["Step 1 failed: another app is on screen"]
+    assert deps.live["data"] is None
 
 
-async def test_trying_with_no_app_says_so(
+async def test_using_the_app_gives_up_when_the_browser_does_not_answer(
     pool: AsyncMonty, chat_replying: Any, builder_replying: Any
 ) -> None:
-    talk, said = chat_replying([("try", ADD_MILK)], "There is nothing yet.")
+    talk, said = chat_replying([("use", ADD_MILK)], "It did not answer.")
+    build, _ = builder_replying("tool")
+    browser = Browser(None)
+
+    _, sent = await use(
+        pool, talk, build, browser, {"app": EXAMPLE, "app_id": "a1"}, timeout=0.05
+    )
+
+    assert tool_returns(said[1]) == ["The app on the user's screen did not answer."]
+    [event] = sent
+    assert not browser.answer("s1", event.command, Answer(start={}, states=[]))
+
+
+async def test_using_the_app_with_none_on_screen_says_so(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, said = chat_replying([("use", ADD_MILK)], "There is nothing yet.")
     build, _ = builder_replying("tool")
 
-    _, deps = await chat(pool, talk, build)
+    _, sent = await use(pool, talk, build, Browser(None))
 
     assert tool_returns(said[1]) == ["There is no app yet."]
-    assert deps.state == {}
+    assert sent == []
 
 
 def test_the_outline_shows_the_tree_with_labels_bindings_and_actions() -> None:

@@ -52,33 +52,32 @@ export function segments(messages: Message[]): Segment[] {
 	return out;
 }
 
-/** One line for an activity: the changes it made to the app and the tries of it. */
+/** One line for an activity: the changes it made to the app and its uses of it. */
 export function activitySummary(steps: Step[]): string {
 	const count = (name: string) =>
 		steps.filter((s) => s.kind === "call" && s.call.function.name === name)
 			.length;
 	const changes = count("change_app");
-	const tries = count("try_app");
+	const uses = count("use_app");
 	const changed =
 		changes === 0
 			? ""
 			: changes === 1
 				? "Changed the app"
 				: `${changes} changes`;
-	if (tries === 0) return changed || "Reasoning";
-	const tried = tries === 1 ? "tried it" : `${tries} tries`;
-	if (!changed) return tries === 1 ? "Tried the app" : `${tries} tries`;
-	return `${changed}, ${tried}`;
+	if (uses === 0) return changed || "Reasoning";
+	const times = uses === 1 ? "" : uses === 2 ? " twice" : ` ${uses} times`;
+	return changed ? `${changed}, used it${times}` : `Used the app${times}`;
 }
 
-type TryStep = { fill: string; value: unknown } | { press: string };
+type AppStep = { fill: string; value: unknown } | { press: string };
 
-/** What a call asked for: a change's request, a try's steps, or the raw arguments while they still stream. */
+/** What a call asked for: a change's request, a use's steps, or the raw arguments while they still stream. */
 export function callDescription(call: ToolCall): string {
 	try {
 		const args = JSON.parse(call.function.arguments);
-		if (call.function.name !== "try_app") return String(args.request);
-		const steps = (args.steps as TryStep[]).map((step) =>
+		if (call.function.name !== "use_app") return String(args.request);
+		const steps = (args.steps as AppStep[]).map((step) =>
 			"press" in step
 				? `press ${step.press}`
 				: `fill ${step.fill} with ${JSON.stringify(step.value)}`,
@@ -105,6 +104,9 @@ export interface TurnAgent {
 		parameters: { runId: string },
 		subscriber: {
 			onRunFinishedEvent: () => void;
+			onCustomEvent: (params: {
+				event: { name: string; value: unknown };
+			}) => void;
 			onRunErrorEvent: (params: {
 				event: { message: string; code?: string };
 			}) => void;
@@ -124,6 +126,7 @@ export async function runTurn(
 	agent: TurnAgent,
 	text: string,
 	runId: string,
+	onCustom: (name: string, value: unknown) => void,
 ): Promise<TurnOutcome> {
 	const saved = {
 		messages: structuredClone(agent.messages),
@@ -139,6 +142,7 @@ export async function runTurn(
 				onRunFinishedEvent: () => {
 					finished = true;
 				},
+				onCustomEvent: ({ event }) => onCustom(event.name, event.value),
 				onRunErrorEvent: ({ event }) => {
 					// The client reports a stopped run as an error coded "abort".
 					if (event.code !== "abort") failure = event.message;

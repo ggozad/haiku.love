@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import type { App } from "@/lib/app";
-import { Preview } from "./Preview";
+import { type Driver, Preview } from "./Preview";
 
 const SLOW = "import time\n";
 
@@ -235,5 +235,126 @@ describe("Preview", () => {
 		render(<Preview app={INCREMENT} grants={[]} pool={pool} />);
 
 		expect(screen.queryByText(/host functions/)).toBeNull();
+	});
+});
+
+describe("Preview's driver", () => {
+	async function driver(
+		app: App,
+		onPress?: (action: string) => void,
+	): Promise<Driver> {
+		let found: Driver | undefined;
+		render(
+			<Preview
+				app={app}
+				grants={[]}
+				pool={pool}
+				onDriver={(d) => {
+					found = d;
+				}}
+				onPress={onPress}
+			/>,
+		);
+		await waitFor(() => expect(found).toBeDefined());
+		return found as Driver;
+	}
+
+	test("takes steps on the surface the user sees, and reports the data along the way", async () => {
+		const pressed: string[] = [];
+		const drive = await driver(INCREMENT, (action) => pressed.push(action));
+
+		const played = await drive(
+			[{ fill: "/name", value: "Ada" }, { press: "go" }],
+			async () => true,
+		);
+
+		expect(played.start).toEqual({ count: 0, name: "" });
+		expect(played.states).toEqual([
+			{ count: 0, name: "Ada" },
+			{ count: 1, name: "Ada" },
+		]);
+		await waitFor(() => expect(state()).toEqual({ count: 1, name: "Ada" }));
+		expect(pressed).toEqual([]);
+	});
+
+	test("stops when told to before a step", async () => {
+		const drive = await driver(INCREMENT);
+		let asked = 0;
+
+		const played = await drive(
+			[{ press: "go" }, { press: "go" }],
+			async () => ++asked === 1,
+		);
+
+		expect(played.states).toEqual([{ count: 1, name: "" }]);
+		expect(played.failure).toBeUndefined();
+	});
+
+	test("takes no step once told to stop while it waits for the user's press", async () => {
+		const drive = await driver(SLOW_INCREMENT);
+		let go = true;
+		await press();
+
+		const played = drive([{ press: "go" }], async () => go);
+		go = false;
+
+		expect((await played).states).toEqual([]);
+		await waitFor(() => expect(state().count).toBe(1));
+	});
+
+	test("shows a step's failing handler", async () => {
+		const drive = await driver(
+			counter("def handle(state, event):\n    return 1 / 0\n"),
+		);
+
+		const played = await drive([{ press: "go" }], async () => true);
+
+		expect(played.failure).toMatchObject({ handler: "go" });
+		expect(await screen.findByText(/^go: /)).toBeTruthy();
+	});
+
+	test("locks the surface and Reset while it drives", async () => {
+		const drive = await driver(SLOW_INCREMENT);
+
+		const played = drive([{ press: "go" }], async () => true);
+
+		await waitFor(() =>
+			expect(screen.getByTestId("surface").hasAttribute("inert")).toBe(true),
+		);
+		expect(
+			(screen.getByRole("button", { name: "Reset" }) as HTMLButtonElement)
+				.disabled,
+		).toBe(true);
+		await played;
+		await waitFor(() =>
+			expect(screen.getByTestId("surface").hasAttribute("inert")).toBe(false),
+		);
+	});
+
+	test("waits for the user's press in flight before it starts", async () => {
+		const drive = await driver(SLOW_INCREMENT);
+		await press();
+
+		const played = await drive([{ press: "go" }], async () => true);
+
+		expect(played.start.count).toBe(1);
+		expect(played.states).toEqual([{ count: 2, name: "" }]);
+	});
+
+	test("is withdrawn when the preview goes", async () => {
+		const seen: (Driver | undefined)[] = [];
+		const { unmount } = render(
+			<Preview
+				app={INCREMENT}
+				grants={[]}
+				pool={pool}
+				onDriver={(d) => seen.push(d)}
+			/>,
+		);
+		await waitFor(() => expect(seen).toHaveLength(1));
+
+		unmount();
+
+		expect(seen.at(-1)).toBeUndefined();
 	});
 });
