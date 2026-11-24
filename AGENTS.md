@@ -45,7 +45,8 @@ evals/
 ├── cases.yaml           # the build eval's cases (tiers state, lists, host, screens, complex, edits): description, an edit case's start app, grants, fixture, script, expected state, files and prompts
 ├── reference/           # a hand-written app per case; tests/test_evals.py proves each passes its case
 ├── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
-└── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
+├── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
+└── RESULTS.md           # the current runs per model and route, and what they show
 Dockerfile               # the builder's image; compose.yaml runs it beside frontend/Dockerfile, sessions on a volume, HAIKU_LOVE_BACKEND_URL at runtime
 haiku.love.yaml          # the models: qwen, gemma on ollama-box's Ollama, glimmer on gpu-box :11450, each with -native / -express variants
 frontend/                # Next.js; apps run in the browser
@@ -61,7 +62,8 @@ frontend/                # Next.js; apps run in the browser
     ├── backend.ts       # Backend: the session routes, putLive(), answerSteps(), the stream URL, reconcile() of a run the page did not see finish
     ├── live.ts          # LiveQueue: the preview's data and presses to the session, one write in flight, the rest merged; flush()
     ├── chat.ts          # segments(), activitySummary(), runTurn() with its checkpoint undo and custom events, drafts and the pending run in sessionStorage
-    ├── proxy.ts         # proxy(): forwards a request to the backend, streaming both bodies; backendUrl() from HAIKU_LOVE_BACKEND_URL
+    ├── proxy.ts         # proxy(): forwards a request to the backend, streaming both bodies; backendUrl() from HAIKU_LOVE_BACKEND_URL; route.test.ts checks /api/backend/* takes every method Backend sends
+    ├── utils.ts         # cn(), for the shadcn/ui parts
     ├── apps.ts          # listApps(): evals/reference in case order with each case's grants, and tests/apps
     ├── app.ts           # App, LIMITS, operations(), processor(); validationErrors(): the app's shape, A2UI errors, components placed more than once, actions with no handler, handlers that do not load
     ├── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, the new state or a HandlerFailed
