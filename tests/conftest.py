@@ -32,8 +32,13 @@ def vcr_config() -> dict[str, list[str]]:
 Output = Literal["tool", "native", "express"]
 # A builder's reply: an App as the route writes it, or raw text.
 BuilderReply = dict[str, Any] | str
-# A change_app call in a chat turn: its request, or ("start over", request).
-ChatCall = str | tuple[Literal["start over"], str]
+# A tool call in a chat turn: change_app's request, ("start over", request),
+# or ("try", steps) for try_app.
+ChatCall = (
+    str
+    | tuple[Literal["start over"], str]
+    | tuple[Literal["try"], list[dict[str, Any]]]
+)
 # A chat turn: a text reply, or the change_app calls of one response.
 ChatTurn = str | list[ChatCall]
 Scripted = tuple[FunctionModel, list[list[ModelMessage]]]
@@ -69,6 +74,8 @@ def builder_replying() -> Callable[..., Scripted]:
 def tool_call(call: ChatCall) -> tuple[str, dict[str, Any]]:
     if isinstance(call, str):
         return "change_app", {"request": call}
+    if call[0] == "try":
+        return "try_app", {"steps": call[1]}
     return "change_app", {"request": call[1], "start_over": True}
 
 

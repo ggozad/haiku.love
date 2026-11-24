@@ -30,5 +30,5 @@ test("shows the reasoning and a build still running while live", () => {
 
 	expect(screen.getByText("Thinking about it.")).toBeTruthy();
 	expect(screen.getByText("A counter.")).toBeTruthy();
-	expect(screen.getByText("Building…")).toBeTruthy();
+	expect(screen.getByText("Working…")).toBeTruthy();
 });

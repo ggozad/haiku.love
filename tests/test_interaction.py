@@ -44,7 +44,10 @@ async def test_a_press_without_a_button_is_not_reachable(pool: AsyncMonty):
     assert played.state == {"count": 0}
 
 
-async def test_a_press_past_the_last_instance_is_not_reachable(pool: AsyncMonty):
+@pytest.mark.parametrize(("item", "which"), [(1, "2"), (-2, "2 from the end")])
+async def test_a_press_past_the_last_instance_is_not_reachable(
+    pool: AsyncMonty, item: int, which: str
+):
     case = {**TODO, "app": {**TODO["app"], "data": {"draft": "", "items": []}}}
     case["app"]["handlers"] = {
         **TODO["app"]["handlers"],
@@ -67,10 +70,10 @@ async def test_a_press_past_the_last_instance_is_not_reachable(pool: AsyncMonty)
     ]
     app, host = loaded(case)
 
-    played = await play(pool, app, [Press(press="remove", item=1)], host)
+    played = await play(pool, app, [Press(press="remove", item=item)], host)
 
     assert played.failure == NotReachable(
-        step=0, message="'remove' is sent by 1 component, not 2"
+        step=0, message=f"'remove' is sent by 1 component, not {which}"
     )
 
 

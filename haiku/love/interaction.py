@@ -32,7 +32,7 @@ class Fill(BaseModel):
 
 
 class Press(BaseModel):
-    """Press the `item`-th component, in tree order, that sends the action `press`.
+    """Press the `item`-th component, in tree order, that sends the action `press`; a negative `item` counts from the end.
 
     `within` narrows the senders to those inside a component of that type
     (for a Modal, inside its content). With `disabled`, the step asserts the
@@ -116,13 +116,16 @@ async def play(
             and (step.within is None or inside(n, step.within))
         ]
         where = f" within a {step.within}" if step.within else ""
-        if step.item >= len(senders):
+        if not -len(senders) <= step.item < len(senders):
+            which = (
+                f"{-step.item} from the end" if step.item < 0 else f"{step.item + 1}"
+            )
             return NotReachable(
                 step=index,
                 message=f"no component{where} sends '{step.press}'"
                 if not senders
                 else f"'{step.press}' is sent by {len(senders)} component"
-                f"{'s' if len(senders) > 1 else ''}{where}, not {step.item + 1}",
+                f"{'s' if len(senders) > 1 else ''}{where}, not {which}",
             )
         sender = senders[step.item]
         if step.disabled:

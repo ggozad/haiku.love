@@ -12,11 +12,17 @@ import {
 	toolResults,
 } from "./chat";
 
-const call = (id: string, args = '{"request": "A counter."}') => ({
+const call = (
+	id: string,
+	args = '{"request": "A counter."}',
+	name = "change_app",
+) => ({
 	id,
 	type: "function" as const,
-	function: { name: "change_app", arguments: args },
+	function: { name, arguments: args },
 });
+const STEPS =
+	'{"steps": [{"fill": "/draft", "value": "milk"}, {"press": "add"}]}';
 
 const CONVERSATION: Message[] = [
 	{ id: "u1", role: "user", content: "A counter." },
@@ -57,11 +63,16 @@ describe("segments", () => {
 describe("activitySummary", () => {
 	const reasoning: Step = { kind: "reasoning", id: "r", content: "" };
 	const build: Step = { kind: "call", call: call("c1") };
+	const attempt: Step = { kind: "call", call: call("t1", STEPS, "try_app") };
 
 	test.each([
 		[[reasoning], "Reasoning"],
 		[[reasoning, build], "Changed the app"],
 		[[build, build], "2 changes"],
+		[[attempt], "Tried the app"],
+		[[attempt, attempt], "2 tries"],
+		[[build, attempt], "Changed the app, tried it"],
+		[[build, build, attempt, attempt], "2 changes, 2 tries"],
 	])("summarises %#", (steps, summary) => {
 		expect(activitySummary(steps as Step[])).toBe(summary);
 	});
@@ -70,6 +81,12 @@ describe("activitySummary", () => {
 describe("callDescription", () => {
 	test("is the request the call made", () => {
 		expect(callDescription(call("c1"))).toBe("A counter.");
+	});
+
+	test("is the steps a try took", () => {
+		expect(callDescription(call("t1", STEPS, "try_app"))).toBe(
+			'Fill /draft with "milk", press add',
+		);
 	});
 
 	test("is the raw arguments while they still stream", () => {

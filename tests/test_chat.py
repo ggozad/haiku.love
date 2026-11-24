@@ -1,4 +1,5 @@
 import asyncio
+import copy
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -192,6 +193,70 @@ async def test_the_instructions_name_the_app_on_screen(
     assert before is not None and "There is no app yet." in before
     assert after is not None
     assert f"The app on screen:\n{outline(EXAMPLE)}\nIts data: draft, items." in after
+
+
+ADD_MILK = [{"fill": "/draft", "value": "milk"}, {"press": "add"}]
+
+
+async def test_trying_the_app_shows_the_data_after_each_step(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, said = chat_replying([("try", ADD_MILK)], "It adds items.")
+    build, built = builder_replying("tool")
+    app = copy.deepcopy(EXAMPLE)
+
+    _, deps = await chat(pool, talk, build, state={"app": app})
+
+    assert tool_returns(said[1]) == [
+        'The app starts with: {"draft": "", "items": []}\n'
+        'After step 1: {"draft": "milk", "items": []}\n'
+        'After step 2: {"draft": "", "items": [{"text": "milk", "done": false}]}'
+    ]
+    assert deps.state == {"app": EXAMPLE}
+    assert built == []
+
+
+async def test_trying_the_app_reports_the_step_that_failed(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    raising = {
+        **EXAMPLE,
+        "handlers": {"add": "def handle(state, event):\n    return 1 / 0\n"},
+    }
+    talk, said = chat_replying([("try", ADD_MILK)], "It is broken.")
+    build, _ = builder_replying("tool")
+
+    _, deps = await chat(pool, talk, build, state={"app": copy.deepcopy(raising)})
+
+    [returned] = tool_returns(said[1])
+    *_, failed = returned.splitlines()
+    assert failed.startswith("Step 2 failed: handler 'add': ")
+    assert "ZeroDivisionError" in failed
+    assert deps.state == {"app": raising}
+
+
+async def test_trying_a_step_that_cannot_be_taken_says_why(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, said = chat_replying([("try", [{"press": "remove"}])], "No.")
+    build, _ = builder_replying("tool")
+
+    await chat(pool, talk, build, state={"app": EXAMPLE})
+
+    [returned] = tool_returns(said[1])
+    assert returned.splitlines()[-1] == "Step 1 failed: no component sends 'remove'"
+
+
+async def test_trying_with_no_app_says_so(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, said = chat_replying([("try", ADD_MILK)], "There is nothing yet.")
+    build, _ = builder_replying("tool")
+
+    _, deps = await chat(pool, talk, build)
+
+    assert tool_returns(said[1]) == ["There is no app yet."]
+    assert deps.state == {}
 
 
 def test_the_outline_shows_the_tree_with_labels_bindings_and_actions() -> None:

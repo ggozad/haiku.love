@@ -16,7 +16,9 @@ and `--port` set where it listens. A session holds one app. The agent talks
 with the user and makes and changes that app with its `change_app` tool, which
 hands the builder the request, after the current app when there is one, and
 sends the new app as AG-UI state, `{"app": ...}`. A change that fails reaches
-the agent with the builder's last errors.
+the agent with the builder's last errors. Each request shows the agent an
+outline of the app, and `try_app` lets it fill inputs and press buttons from the
+app's initial data and read the data after each step.
 
 The server keeps chat sessions in one SQLite file, `HAIKU_LOVE_SESSIONS`
 (`sessions.db` in the working directory by default): `GET/POST /api/sessions`,

@@ -52,17 +52,39 @@ export function segments(messages: Message[]): Segment[] {
 	return out;
 }
 
-/** One line for an activity: the changes it made to the app. */
+/** One line for an activity: the changes it made to the app and the tries of it. */
 export function activitySummary(steps: Step[]): string {
-	const changes = steps.filter((s) => s.kind === "call").length;
-	if (changes === 0) return "Reasoning";
-	return changes === 1 ? "Changed the app" : `${changes} changes`;
+	const count = (name: string) =>
+		steps.filter((s) => s.kind === "call" && s.call.function.name === name)
+			.length;
+	const changes = count("change_app");
+	const tries = count("try_app");
+	const changed =
+		changes === 0
+			? ""
+			: changes === 1
+				? "Changed the app"
+				: `${changes} changes`;
+	if (tries === 0) return changed || "Reasoning";
+	const tried = tries === 1 ? "tried it" : `${tries} tries`;
+	if (!changed) return tries === 1 ? "Tried the app" : `${tries} tries`;
+	return `${changed}, ${tried}`;
 }
 
-/** What a change_app call asked for, or its raw arguments while they still stream. */
+type TryStep = { fill: string; value: unknown } | { press: string };
+
+/** What a call asked for: a change's request, a try's steps, or the raw arguments while they still stream. */
 export function callDescription(call: ToolCall): string {
 	try {
-		return String(JSON.parse(call.function.arguments).request);
+		const args = JSON.parse(call.function.arguments);
+		if (call.function.name !== "try_app") return String(args.request);
+		const steps = (args.steps as TryStep[]).map((step) =>
+			"press" in step
+				? `press ${step.press}`
+				: `fill ${step.fill} with ${JSON.stringify(step.value)}`,
+		);
+		const text = steps.join(", ");
+		return text.charAt(0).toUpperCase() + text.slice(1);
 	} catch {
 		return call.function.arguments;
 	}

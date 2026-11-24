@@ -13,6 +13,9 @@ from pydantic_monty import AsyncMonty
 
 from haiku.love.app import CATALOG, App, action_names
 from haiku.love.builder import build, edit_description, rejection
+from haiku.love.host import Fixture, Host
+from haiku.love.interaction import Step, play
+from haiku.love.runtime import HandlerFailed
 
 COMPONENTS = ", ".join(CATALOG.to_json()["components"])
 
@@ -30,6 +33,7 @@ How to work:
 - With no app yet, change_app's request is the whole app: what it shows, what the user can enter, each button and what it does to the data. With an app on screen, the request is only the change, e.g. "Add a button that sets the count back to 0." Leave styling out.
 - When the user wants something that keeps nothing of the app on screen, e.g. a quiz in place of a counter, set start_over and make the request the whole new app.
 - After a change, compare the app on screen, outlined below, with what the user asked for. Say in a sentence or two what the app does, and say so when it does not match. Never show its JSON or its code.
+- try_app presses the app's buttons and fills its inputs, from its initial data, and shows the data after each step. Use it after a change to what a button does, before you tell the user it works.
 - When change_app fails it says why. Call it once more with a clearer request, or tell the user what went wrong.
 """
 
@@ -137,13 +141,39 @@ async def change_app(
     )
 
 
+async def try_app(ctx: RunContext[ChatDeps], steps: list[Step]) -> str:
+    """Play steps through the app on screen, from its initial data, and see the data after each.
+
+    Args:
+        steps: In order. A fill types a value into the input bound to a data path, e.g. {"fill": "/draft", "value": "milk"}. A press presses the button that sends an action, e.g. {"press": "add"}.
+    """
+    app = ctx.deps.state.get("app")
+    if app is None:
+        return "There is no app yet."
+    played = await play(
+        ctx.deps.pool, App.model_validate(app), steps, Host(Fixture(), [])
+    )
+    lines = [f"The app starts with: {json.dumps(app['data'])}"]
+    lines += [
+        f"After step {number}: {json.dumps(state)}"
+        for number, state in enumerate(played.states, 1)
+    ]
+    failure = played.failure
+    if failure is not None:
+        why = failure.message
+        if isinstance(failure, HandlerFailed):
+            why = f"handler '{failure.handler}': {why}"
+        lines.append(f"Step {len(played.states) + 1} failed: {why}")
+    return "\n".join(lines)
+
+
 @dataclass
 class AppCapability(AbstractCapability[ChatDeps]):
-    """The session's one app: change_app, and instructions naming the app on screen."""
+    """The session's one app: change_app, try_app, and instructions outlining the app on screen."""
 
     def get_toolset(self) -> FunctionToolset[ChatDeps]:
         # Each change replaces the app, so changes run one at a time, in order.
-        return FunctionToolset([change_app], sequential=True)
+        return FunctionToolset([change_app, try_app], sequential=True)
 
     def get_instructions(self) -> Callable[[RunContext[ChatDeps]], str]:
         return on_screen

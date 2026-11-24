@@ -45,7 +45,7 @@ export function Activity({
 								{callDescription(step.call)}
 							</p>
 							<p className="text-muted-foreground">
-								{results.get(step.call.id) ?? "Building…"}
+								{results.get(step.call.id) ?? "Working…"}
 							</p>
 						</div>
 					),
