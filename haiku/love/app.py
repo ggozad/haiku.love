@@ -56,14 +56,33 @@ def action_names(components: list[dict[str, Any]]) -> Iterator[str]:
             yield event["name"]
 
 
+def placement_errors(components: list[dict[str, Any]]) -> list[str]:
+    """Components referenced by more than one parent, which the renderer draws in each."""
+    places: dict[str, list[str]] = {}
+    for component in components:
+        spec = CATALOG.component_ref_map.get(component.get("component"))
+        for ref, path in spec.extract_child_references(component) if spec else ():
+            places.setdefault(ref, []).append(f"{component.get('id')}.{path}")
+    errors = []
+    for ref, paths in places.items():
+        if len(paths) > 1:
+            error = f"component '{ref}' is placed more than once, by {' and '.join(paths)}: a component goes in one place."
+            if any(path.endswith(".trigger") for path in paths):
+                error += " A Modal shows its trigger where the Modal is placed."
+            errors.append(error)
+    return errors
+
+
 async def validation_errors(pool: AsyncMonty, app: App) -> list[str]:
-    """Why the app cannot run: A2UI errors, actions with no handler, handlers that do not load."""
+    """Why the app cannot run: A2UI errors, components placed more than once, actions with no handler, handlers that do not load."""
     by_id = {c["id"]: c for c in app.components if isinstance(c.get("id"), str)}
     errors = [
         f"A2UI: {line}"
         for error in processor().process_messages_with_errors(operations(app))
         for line in readable(error["error"], by_id)
     ]
+    if not errors:
+        errors = placement_errors(app.components)
     errors += [
         f"action '{name}' has no handler"
         for name in dict.fromkeys(action_names(app.components))

@@ -86,6 +86,71 @@ describe("validationErrors", () => {
 		expect(await validationErrors(pool, app)).toEqual([]);
 	});
 
+	test("reports a Modal trigger placed elsewhere too", async () => {
+		const app = {
+			data: {},
+			components: [
+				{ id: "root", component: "Column", children: ["row", "modal"] },
+				{ id: "row", component: "Row", children: ["edit"] },
+				{
+					id: "edit",
+					component: "Button",
+					child: "label",
+					action: { event: { name: "go" } },
+				},
+				{ id: "label", component: "Text", text: "Edit" },
+				{ id: "modal", component: "Modal", trigger: "edit", content: "body" },
+				{ id: "body", component: "Text", text: "Editing" },
+			],
+			handlers: { go: HANDLE },
+		};
+
+		expect(await validationErrors(pool, app)).toEqual([
+			"component 'edit' is placed more than once, by row.children[0] and modal.trigger: a component goes in one place. A Modal shows its trigger where the Modal is placed.",
+		]);
+	});
+
+	test("reports a component with two parents", async () => {
+		const app = {
+			data: {},
+			components: [
+				{ id: "root", component: "Column", children: ["a", "b"] },
+				{ id: "a", component: "Card", child: "shared" },
+				{ id: "b", component: "Card", child: "shared" },
+				{ id: "shared", component: "Text", text: "hi" },
+			],
+			handlers: {},
+		};
+
+		expect(await validationErrors(pool, app)).toEqual([
+			"component 'shared' is placed more than once, by a.child and b.child: a component goes in one place.",
+		]);
+	});
+
+	test("checks placement only once A2UI accepts the components", async () => {
+		const bad = (id: string) => ({
+			id,
+			component: "Card",
+			child: "shared",
+			txt: 1,
+		});
+		const app = {
+			data: {},
+			components: [
+				{ id: "root", component: "Column", children: ["a", "b"] },
+				bad("a"),
+				bad("b"),
+				{ id: "shared", component: "Text", text: "hi" },
+			],
+			handlers: {},
+		};
+
+		const errors = await validationErrors(pool, app);
+
+		expect(errors.length).toBeGreaterThan(0);
+		for (const error of errors) expect(error).toMatch(/^A2UI: /);
+	});
+
 	test("reports a malformed action", async () => {
 		const app = {
 			data: {},

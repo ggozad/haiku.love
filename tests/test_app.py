@@ -69,6 +69,44 @@ async def test_a_valid_app_has_no_errors(pool: AsyncMonty):
     assert await validation_errors(pool, app) == []
 
 
+async def test_a_modal_trigger_placed_elsewhere_too_is_reported(pool: AsyncMonty):
+    components = [
+        {"id": "root", "component": "Column", "children": ["row", "modal"]},
+        {"id": "row", "component": "Row", "children": ["edit"]},
+        {
+            "id": "edit",
+            "component": "Button",
+            "child": "label",
+            "action": {"event": {"name": "go"}},
+        },
+        {"id": "label", "component": "Text", "text": "Edit"},
+        {"id": "modal", "component": "Modal", "trigger": "edit", "content": "body"},
+        {"id": "body", "component": "Text", "text": "Editing"},
+    ]
+    app = App(data={}, components=components, handlers={"go": HANDLE})
+
+    assert await validation_errors(pool, app) == [
+        "component 'edit' is placed more than once, by row.children[0] and modal.trigger: "
+        "a component goes in one place. A Modal shows its trigger where the "
+        "Modal is placed."
+    ]
+
+
+async def test_a_component_with_two_parents_is_reported(pool: AsyncMonty):
+    components = [
+        {"id": "root", "component": "Column", "children": ["a", "b"]},
+        {"id": "a", "component": "Card", "child": "shared"},
+        {"id": "b", "component": "Card", "child": "shared"},
+        {"id": "shared", "component": "Text", "text": "hi"},
+    ]
+    app = App(data={}, components=components, handlers={})
+
+    assert await validation_errors(pool, app) == [
+        "component 'shared' is placed more than once, by a.child and b.child: "
+        "a component goes in one place."
+    ]
+
+
 async def test_a_malformed_action_is_reported_not_raised(pool: AsyncMonty):
     components = [
         {

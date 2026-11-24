@@ -31,7 +31,7 @@ pnpm run check && pnpm run typecheck      # biome, tsc
 haiku/                   # NO __init__.py (implicit namespace package)
 └── love/
     ├── config.py        # Config: named models from haiku.love.yaml, unknown fields rejected; load_config()
-    ├── app.py           # App: data, one A2UI surface, a Monty handler per action; validation_errors(), A2UI errors one line per problem; LIMITS
+    ├── app.py           # App: data, one A2UI surface, a Monty handler per action; validation_errors(), A2UI errors one line per problem, components placed more than once (a Modal's trigger listed elsewhere too); LIMITS
     ├── host.py          # Host: deterministic read_file/write_file/fetch/complete from a Fixture, only the granted ones; the prompts sent to complete
     ├── runtime.py       # act(): one handler in Monty, the new state or HandlerFailed
     ├── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer, Press `within` a container or expecting `disabled`; the state per step; NotReachable, Rejected
@@ -62,7 +62,7 @@ frontend/                # Next.js; apps run in the browser
     ├── chat.ts          # segments(), activitySummary(), runTurn() with its checkpoint undo, drafts and the pending run in sessionStorage
     ├── proxy.ts         # proxy(): forwards a request to the backend, streaming both bodies; backendUrl() from HAIKU_LOVE_BACKEND_URL
     ├── apps.ts          # listApps(): evals/reference in case order with each case's grants, and tests/apps
-    ├── app.ts           # App, LIMITS, operations(), processor(); validationErrors(): the app's shape, A2UI errors, actions with no handler, handlers that do not load
+    ├── app.ts           # App, LIMITS, operations(), processor(); validationErrors(): the app's shape, A2UI errors, components placed more than once, actions with no handler, handlers that do not load
     ├── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, the new state or a HandlerFailed
     └── play.ts          # play(): Fill/Press steps through web_core, as interaction.py; parity tests play tests/apps and the grantless eval cases on their reference apps
 frontend/test/backend.ts # a stub backend for component tests: the session routes in memory, scripted AG-UI runs

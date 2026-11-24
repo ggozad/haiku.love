@@ -22,6 +22,7 @@ from pydantic_monty import AsyncMonty
 from haiku.love.app import App, validation_errors
 from haiku.love.builder import (
     EXAMPLE,
+    EXPRESS_INSTRUCTIONS,
     INSTRUCTIONS,
     build,
     builder,
@@ -245,6 +246,11 @@ def test_the_prompt_drops_the_catalogs_message_format_examples():
     assert "createSurface" not in INSTRUCTIONS
     assert "Strict Hierarchy" in INSTRUCTIONS
     assert '"components": {"Text"' in INSTRUCTIONS
+
+
+def test_both_prompts_say_a_modal_shows_its_trigger_in_its_own_place():
+    for instructions in (INSTRUCTIONS, EXPRESS_INSTRUCTIONS):
+        assert "A Modal shows its trigger where the Modal is placed" in instructions
 
 
 def test_the_prompts_example_is_the_todo_app():

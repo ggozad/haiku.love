@@ -5,6 +5,7 @@ import {
 	STRICT_VALIDATION,
 } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
+import { getComponentReferences } from "@a2ui/web_core/validating";
 import { type Monty, MontyError } from "@pydantic/monty/wasm";
 
 export type State = Record<string, unknown>;
@@ -60,7 +61,7 @@ export function actionName(component: Component): string | undefined {
 	return event.name;
 }
 
-/** Why the app cannot run: its shape, A2UI errors, actions with no handler, handlers that do not load. */
+/** Why the app cannot run: its shape, A2UI errors, components placed more than once, actions with no handler, handlers that do not load. */
 export async function validationErrors(
 	pool: Monty,
 	value: unknown,
@@ -71,6 +72,7 @@ export async function validationErrors(
 	const errors = processor()
 		.processMessagesWithErrors(operations(app))
 		.map(({ error }) => `A2UI: ${error.message}`);
+	if (errors.length === 0) errors.push(...placementErrors(app.components));
 	const names = new Set(
 		app.components.map(actionName).filter((name) => name !== undefined),
 	);
@@ -94,6 +96,24 @@ export async function validationErrors(
 		}
 	}
 	return errors;
+}
+
+/** Components referenced by more than one parent, which the renderer draws in each. */
+function placementErrors(components: Component[]): string[] {
+	const places = new Map<string, string[]>();
+	for (const component of components) {
+		for (const [ref, path] of getComponentReferences(component, basicCatalog)) {
+			places.set(ref, [...(places.get(ref) ?? []), `${component.id}.${path}`]);
+		}
+	}
+	return [...places]
+		.filter(([, paths]) => paths.length > 1)
+		.map(([ref, paths]) => {
+			const error = `component '${ref}' is placed more than once, by ${paths.join(" and ")}: a component goes in one place.`;
+			return paths.some((path) => path.endsWith(".trigger"))
+				? `${error} A Modal shows its trigger where the Modal is placed.`
+				: error;
+		});
 }
 
 function shapeErrors(app: unknown): string[] {
