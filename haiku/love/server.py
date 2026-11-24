@@ -110,9 +110,13 @@ async def start_turn(
     run_input: RunAgentInput,
     accept: str | None,
 ) -> tuple[AGUIAdapter[ChatDeps, str], AsyncGenerator[BaseEvent]]:
-    """Hold the session and prepare a run on it: one new user message, the rest and the live data from the store."""
+    """Hold the session and prepare a run on it: one new user message, the rest and the live data from the store.
+
+    While the run holds the session, the store shows its state, so host calls authorize against the run's app.
+    """
     session_id, run_id = run_input.thread_id, run_input.run_id
-    sessions.admit(session_id, run_id)
+    sessions.admit(session_id, run_id, lambda: deps.state)
+    deps.files = lambda files_id: sessions.files(session_id, files_id)
     try:
         session = await sessions.get(session_id)
         deps.live = await sessions.live(session_id, session["state"].get("app_id", ""))

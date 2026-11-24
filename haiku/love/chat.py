@@ -3,7 +3,7 @@ import json
 import re
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -27,13 +27,15 @@ from haiku.love.builder import build, edit_description, rejection
 from haiku.love.interaction import Step
 
 COMPONENTS = ", ".join(CATALOG.to_json()["components"])
+# What the chat's builder may grant an app.
+CHAT_GRANTS = Grants(files=True)
 
 INSTRUCTIONS = f"""\
 You help the user make a small app that runs in their browser. Know what an app can be before you promise anything:
 
 - Its screen is made only of these components: {COMPONENTS}. Rows, columns, lists, cards, tabs and modals lay it out. There are no colors, fonts, shadows, gradients, animations or other styles beyond what the components offer.
 - Its logic is Python that runs when the user presses a button, and changes the app's data. Nothing runs on a timer, a key press, hover or while typing, and there is no drag and drop.
-- It has no JavaScript, and cannot reach the network, files or a language model.
+- It has no JavaScript, and cannot reach the network or a language model. It can keep text files, which stay through every change to the app and go when the user starts over.
 
 How to work:
 - The session has one app. change_app changes it, and the first change makes it.
@@ -101,6 +103,10 @@ class Commands:
         self._waiting.pop((session, command), None)
 
 
+async def no_files(files_id: str) -> dict[str, str]:
+    return {}
+
+
 @dataclass
 class ChatDeps:
     """What a chat run uses: the pool, the builder, the session's state, which holds the app, and its live data."""
@@ -117,6 +123,8 @@ class ChatDeps:
     timeout: float = 120.0
     # How much longer use_app waits for the answer, while a step in flight finishes.
     grace: float = 95.0
+    # The files of a set, by its files_id.
+    files: Callable[[str], Awaitable[dict[str, str]]] = no_files
 
 
 def shown(value: Any) -> str:
@@ -193,14 +201,31 @@ def reach(grants: Grants) -> str:
     return f"\nIt may use {listed}."
 
 
-def on_screen(ctx: RunContext[ChatDeps]) -> str:
+def listed(files: dict[str, str]) -> str:
+    """The app's files for the agent: each name and size, and its first lines."""
+    if not files:
+        return "\nIt has no files yet."
+    lines = ["\nIts files:"]
+    for name, text in files.items():
+        start = [line[:80] for line in text.splitlines()[:3]]
+        size = f"- {name}, {len(text.encode())} bytes"
+        lines.append(f"{size}, starting:" if start else size)
+        lines += [f"  {line}" for line in start]
+    return "\n".join(lines)
+
+
+async def on_screen(ctx: RunContext[ChatDeps]) -> str:
     app = ctx.deps.state.get("app")
     if app is None:
         return "There is no app yet."
     live = ctx.deps.live
     data = app["data"] if live["data"] is None else live["data"]
     grants = Grants.model_validate(app.get("grants", {}))
-    text = f"The app on screen:\n{outline(app)}{reach(grants)}\nIts data now: {json.dumps(data)}."
+    text = f"The app on screen:\n{outline(app)}{reach(grants)}"
+    if grants.files:
+        stored = await ctx.deps.files(ctx.deps.state["files_id"])
+        text += listed({**app.get("files", {}), **stored})
+    text += f"\nIts data now: {json.dumps(data)}."
     if live["presses"]:
         pressed = ", ".join(
             f"{p['action']} {json.dumps(p['context'])}" for p in live["presses"]
@@ -225,18 +250,22 @@ async def change_app(
         else edit_description(app, request, ctx.deps.output)
     )
     try:
-        built = await build(ctx.deps.builder, ctx.deps.pool, description, Grants())
+        built = await build(ctx.deps.builder, ctx.deps.pool, description, CHAT_GRANTS)
     except UnexpectedModelBehavior as error:
         return f"The change failed: {rejection(error)}"
-    extra = beyond(built.grants, Grants())
+    extra = beyond(built.grants, CHAT_GRANTS)
     if extra:
         return f"The change failed: the app declares host functions it may not have: {', '.join(extra)}."
     # An app keeps only what it sets, so one without grants or files stores none.
     stored = built.model_dump(exclude_defaults=True)
-    if stored != app:
+    # A new app gets new files: the preview reopens, and calls for the old ones are refused.
+    fresh = app is None or start_over
+    if fresh or stored != app:
         ctx.deps.state["app"] = stored
         ctx.deps.state["app_id"] = uuid.uuid4().hex
         ctx.deps.live = {"data": None, "presses": []}
+    if fresh:
+        ctx.deps.state["files_id"] = uuid.uuid4().hex
     return ToolReturn(
         return_value="The app is on screen.",
         metadata=[StateSnapshotEvent(snapshot=dict(ctx.deps.state))],
@@ -294,7 +323,7 @@ class AppCapability(AbstractCapability[ChatDeps]):
         # Each change replaces the app, so changes run one at a time, in order.
         return FunctionToolset([change_app, use_app], sequential=True)
 
-    def get_instructions(self) -> Callable[[RunContext[ChatDeps]], str]:
+    def get_instructions(self) -> Callable[[RunContext[ChatDeps]], Awaitable[str]]:
         return on_screen
 
 

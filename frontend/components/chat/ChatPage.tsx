@@ -25,6 +25,7 @@ import {
 	savePending,
 	settlePending,
 } from "@/lib/chat";
+import { SessionHost } from "@/lib/host";
 import { LiveQueue } from "@/lib/live";
 import { useMonty } from "@/lib/monty";
 import { failureText, type Step } from "@/lib/play";
@@ -149,6 +150,9 @@ function ChatSession({
 				appId === undefined
 					? undefined
 					: { id: appId, data: known.current.get(appId) },
+				appId === undefined
+					? undefined
+					: new SessionHost(backend, sessionId, appId),
 			);
 	}, [shownKey, pool]);
 

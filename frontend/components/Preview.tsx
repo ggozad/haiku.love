@@ -86,16 +86,27 @@ export function Preview({
 	};
 	// A result from an earlier generation, before a reset or unmount, is dropped.
 	const generation = useRef(0);
-	const [hosted] = useState(() => granted(app, host ?? new FixtureHost({})));
+	const [source] = useState(() => host ?? new FixtureHost({}));
+	const [hosted] = useState(() => granted(app, source));
+	// The app's files, for an app granted them: its starting files under the written ones.
+	const [files, setFiles] = useState<Record<string, string>>();
+	const showFiles = () => {
+		if (!app.grants?.files) return;
+		source
+			.list()
+			.then((written) => setFiles({ ...app.files, ...written }), ignore);
+	};
 	// Aborts the handler running, at a reset or unmount.
 	const stopping = useRef(new AbortController());
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the app and its host are fixed for the preview's life
 	useEffect(() => {
 		const subscription = surface.dataModel.subscribe("/", () => {
 			const now = structuredClone(surface.dataModel.get("/"));
 			setState(now);
 			report.current.onChange?.(now);
 		});
+		showFiles();
 		return () => {
 			subscription.unsubscribe();
 			generation.current += 1;
@@ -128,6 +139,7 @@ export function Preview({
 			report.current.onPress?.(action.name, action.context as State);
 			if (result instanceof HandlerFailed) setFailure(result);
 			else update(result);
+			showFiles();
 			setBusy(false);
 		});
 	}
@@ -149,6 +161,7 @@ export function Preview({
 							sent: sent.current,
 							async run(action) {
 								const result = await handled(action);
+								showFiles();
 								if (result instanceof HandlerFailed) {
 									setFailure(result);
 									return result;
@@ -208,6 +221,16 @@ export function Preview({
 			>
 				{JSON.stringify(state, null, 2)}
 			</pre>
+			{files && (
+				<pre
+					data-testid="files"
+					className="overflow-auto rounded bg-neutral-100 p-3 text-xs"
+				>
+					{Object.entries(files)
+						.map(([name, text]) => `${name}\n${text}`)
+						.join("\n\n") || "No files yet."}
+				</pre>
+			)}
 		</>
 	);
 	const failed = failure && (

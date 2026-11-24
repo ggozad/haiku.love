@@ -10,8 +10,15 @@ from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.testclient import TestClient
 
+from haiku.love.app import MAX_FILE_BYTES
 from haiku.love.builder import EXAMPLE
-from haiku.love.sessions import DEFAULT_TITLE, Sessions, default_path, routes
+from haiku.love.sessions import (
+    DEFAULT_TITLE,
+    MAX_FILES,
+    Sessions,
+    default_path,
+    routes,
+)
 
 
 @pytest.fixture
@@ -489,3 +496,222 @@ def test_a_live_write_needs_data_or_presses_in_shape(
     response = client.put(f"/api/sessions/{session}/live/a1", content=body)
 
     assert response.status_code == 400
+
+
+FILES_APP = {**EXAMPLE, "grants": {"files": True}}
+
+
+def filed(app: dict[str, Any] = FILES_APP, app_id: str = "a1", files_id: str = "f1"):
+    return {"app": app, "app_id": app_id, "files_id": files_id}
+
+
+async def test_files_are_stored_per_set(sessions: Sessions) -> None:
+    session = (await sessions.create())["id"]
+
+    await sessions.write_file(session, "f1", "a.txt", "one")
+    await sessions.write_file(session, "f1", "a.txt", "two")
+    await sessions.write_file(session, "f2", "b.txt", "other")
+
+    assert await sessions.read_file(session, "f1", "a.txt") == "two"
+    assert await sessions.read_file(session, "f1", "b.txt") is None
+    assert await sessions.files(session, "f1") == {"a.txt": "two"}
+
+
+async def test_a_set_holds_at_most_its_number_of_files(sessions: Sessions) -> None:
+    session = (await sessions.create())["id"]
+    for n in range(MAX_FILES):
+        await sessions.write_file(session, "f1", f"{n}.txt", "x")
+
+    await sessions.write_file(session, "f1", "0.txt", "rewritten")
+    with pytest.raises(HTTPException) as raised:
+        await sessions.write_file(session, "f1", "more.txt", "x")
+
+    assert raised.value.status_code == 413
+    assert await sessions.read_file(session, "f1", "0.txt") == "rewritten"
+
+
+async def test_concurrent_writes_keep_to_the_cap(sessions: Sessions) -> None:
+    session = (await sessions.create())["id"]
+    for n in range(MAX_FILES - 1):
+        await sessions.write_file(session, "f1", f"{n}.txt", "x")
+
+    results = await asyncio.gather(
+        sessions.write_file(session, "f1", "a.txt", "x"),
+        sessions.write_file(session, "f1", "b.txt", "x"),
+        return_exceptions=True,
+    )
+
+    assert len(await sessions.files(session, "f1")) == MAX_FILES
+    assert sum(isinstance(r, HTTPException) for r in results) == 1
+
+
+async def test_a_turn_without_its_state_yet_shows_the_stored_one(
+    sessions: Sessions,
+) -> None:
+    session = (await sessions.create())["id"]
+    await sessions.commit_turn(session, "r0", user("Hi."), [], filed())
+
+    sessions.admit(session, "r1", lambda: {})
+
+    assert await sessions.shown(session) == filed()
+
+
+async def test_a_commit_drops_every_set_but_its_states(sessions: Sessions) -> None:
+    session = (await sessions.create())["id"]
+    await sessions.write_file(session, "f1", "a.txt", "old")
+    await sessions.write_file(session, "f2", "a.txt", "new")
+
+    await sessions.commit_turn(session, "r1", user("Hi."), [], filed(files_id="f2"))
+
+    assert await sessions.files(session, "f1") == {}
+    assert await sessions.files(session, "f2") == {"a.txt": "new"}
+
+
+async def test_a_deleted_session_takes_its_files(sessions: Sessions) -> None:
+    session = (await sessions.create())["id"]
+    await sessions.write_file(session, "f1", "a.txt", "one")
+
+    await sessions.delete(session)
+
+    assert await sessions.files(session, "f1") == {}
+
+
+async def test_the_shown_state_is_the_running_turns_then_the_stored_one(
+    sessions: Sessions,
+) -> None:
+    session = (await sessions.create())["id"]
+    await sessions.commit_turn(session, "r0", user("Hi."), [], filed())
+    running = filed(app_id="a2", files_id="f2")
+
+    sessions.admit(session, "r1", lambda: running)
+    assert await sessions.shown(session) == running
+    sessions.release(session, "r1")
+
+    assert await sessions.shown(session) == filed()
+
+
+def stored(served: tuple[TestClient, Sessions], state: dict[str, Any]) -> str:
+    client, store = served
+    session = client.post("/api/sessions").json()["id"]
+    portal = client.portal
+    assert portal is not None
+    portal.call(store.commit_turn, session, "r0", user("Hi."), [], state)
+    return session
+
+
+def test_the_file_routes_write_read_and_list_the_apps_files(
+    served: tuple[TestClient, Sessions],
+) -> None:
+    client, _ = served
+    session = stored(served, filed())
+    base = f"/api/sessions/{session}/files"
+
+    assert client.get(f"{base}/a.txt?app=a1").status_code == 404
+    assert client.put(f"{base}/a.txt?app=a1", content="héllo").status_code == 204
+
+    read = client.get(f"{base}/a.txt?app=a1")
+    assert (read.status_code, read.text) == (200, "héllo")
+    assert read.headers["content-type"].startswith("text/plain")
+    assert client.get(f"{base}?app=a1").json() == {"files": {"a.txt": "héllo"}}
+
+
+@pytest.mark.parametrize(
+    "method, path", [("GET", "/a.txt"), ("PUT", "/a.txt"), ("GET", "")]
+)
+def test_a_file_call_for_another_app_is_refused(
+    served: tuple[TestClient, Sessions], method: str, path: str
+) -> None:
+    client, _ = served
+    session = stored(served, filed())
+
+    response = client.request(
+        method, f"/api/sessions/{session}/files{path}?app=old", content="x"
+    )
+
+    assert response.status_code == 409
+
+
+def test_a_file_call_for_an_app_without_the_files_grant_is_refused(
+    served: tuple[TestClient, Sessions],
+) -> None:
+    client, _ = served
+    session = stored(served, filed(app=EXAMPLE))
+
+    response = client.put(f"/api/sessions/{session}/files/a.txt?app=a1", content="x")
+
+    assert response.status_code == 403
+
+
+def test_a_file_call_on_a_session_without_an_app_is_refused(
+    served: tuple[TestClient, Sessions],
+) -> None:
+    client, _ = served
+    session = client.post("/api/sessions").json()["id"]
+
+    response = client.get(f"/api/sessions/{session}/files/a.txt?app=")
+
+    assert response.status_code == 409
+
+
+@pytest.mark.parametrize("name", ["-a.txt", ".hidden", "a b"])
+def test_a_file_that_is_not_plainly_named_is_refused(
+    served: tuple[TestClient, Sessions], name: str
+) -> None:
+    client, _ = served
+    session = stored(served, filed())
+
+    response = client.put(f"/api/sessions/{session}/files/{name}?app=a1", content="x")
+
+    assert response.status_code == 400
+
+
+def test_a_file_over_the_size_limit_is_refused(
+    served: tuple[TestClient, Sessions],
+) -> None:
+    client, _ = served
+    session = stored(served, filed())
+
+    response = client.put(
+        f"/api/sessions/{session}/files/a.txt?app=a1",
+        content="x" * (MAX_FILE_BYTES + 1),
+    )
+
+    assert response.status_code == 413
+
+
+def test_a_file_that_is_not_utf8_is_refused(
+    served: tuple[TestClient, Sessions],
+) -> None:
+    client, _ = served
+    session = stored(served, filed())
+
+    response = client.put(
+        f"/api/sessions/{session}/files/a.txt?app=a1", content=b"\xff\xfe"
+    )
+
+    assert response.status_code == 400
+
+
+def test_a_file_call_during_a_turn_goes_to_the_turns_app(
+    served: tuple[TestClient, Sessions],
+) -> None:
+    client, store = served
+    session = stored(served, filed())
+    store.admit(session, "r1", lambda: filed(app_id="a2", files_id="f2"))
+
+    assert (
+        client.put(
+            f"/api/sessions/{session}/files/a.txt?app=a1", content="x"
+        ).status_code
+        == 409
+    )
+    assert (
+        client.put(
+            f"/api/sessions/{session}/files/a.txt?app=a2", content="x"
+        ).status_code
+        == 204
+    )
+    store.release(session, "r1")
+
+    assert client.get(f"/api/sessions/{session}/files/a.txt?app=a2").status_code == 409
+    assert client.get(f"/api/sessions/{session}/files/a.txt?app=a1").status_code == 404

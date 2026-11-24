@@ -126,6 +126,45 @@ export class Backend {
 		if (!response.ok) await decoded(response);
 	}
 
+	private file(id: string, app: string, name = ""): string {
+		const path = name ? `/${encodeURIComponent(name)}` : "";
+		return `${this.session(id)}/files${path}?app=${encodeURIComponent(app)}`;
+	}
+
+	/** A file of the session's app `app`, or undefined when there is none. */
+	async readFile(
+		id: string,
+		app: string,
+		name: string,
+	): Promise<string | undefined> {
+		const response = await fetch(this.file(id, app, name));
+		if (response.status === 404) return undefined;
+		if (!response.ok) await decoded(response);
+		return response.text();
+	}
+
+	async writeFile(
+		id: string,
+		app: string,
+		name: string,
+		content: string,
+	): Promise<void> {
+		const response = await fetch(this.file(id, app, name), {
+			method: "PUT",
+			headers: { "content-type": "text/plain; charset=utf-8" },
+			body: content,
+		});
+		if (!response.ok) await decoded(response);
+	}
+
+	/** The files of the session's app `app`, by name. */
+	async listFiles(id: string, app: string): Promise<Record<string, string>> {
+		const body = await decoded<{ files: Record<string, string> }>(
+			await fetch(this.file(id, app)),
+		);
+		return body.files;
+	}
+
 	async delete(id: string): Promise<void> {
 		const response = await fetch(this.session(id), { method: "DELETE" });
 		if (!response.ok) await decoded(response);

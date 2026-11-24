@@ -48,6 +48,8 @@ export class FakeBackend {
 	// Each answer to the agent's steps, and whether the next ones are refused.
 	answers: { session: string; command: string; body: Json }[] = [];
 	failAnswer = false;
+	// Each session's files, by "session/name", for its app on screen.
+	files = new Map<string, string>();
 	private server: Server | null = null;
 	private count = 0;
 	url = "";
@@ -127,13 +129,16 @@ export class FakeBackend {
 			this.json(response, 200, { sessions: summaries });
 			return;
 		}
-		const [, , , rawId, rest, app] = url.split("/");
+		const [path, query = ""] = url.split("?");
+		const [, , , rawId, rest, app] = path.split("/");
 		const session = this.sessions.get(decodeURIComponent(rawId));
 		if (session === undefined) {
 			this.json(response, 404, { detail: `no session ${rawId}` });
 			return;
 		}
-		if (rest === "steps") {
+		if (rest === "files") {
+			this.file(session, method, app, query, text, response);
+		} else if (rest === "steps") {
 			if (this.failAnswer) {
 				this.json(response, 404, { detail: "no command waits" });
 				return;
@@ -180,6 +185,41 @@ export class FakeBackend {
 			void (this.readGates.get(session.id) ?? Promise.resolve()).then(() =>
 				this.json(response, 200, { ...session, live_data: live?.data ?? null }),
 			);
+		}
+	}
+
+	/** The files routes, for the app on screen only. */
+	private file(
+		session: StoredSession,
+		method: string,
+		rawName: string | undefined,
+		query: string,
+		text: string,
+		response: import("node:http").ServerResponse,
+	) {
+		if (new URLSearchParams(query).get("app") !== session.state.app_id) {
+			this.json(response, 409, { detail: "the session shows another app" });
+			return;
+		}
+		const prefix = `${session.id}/`;
+		if (rawName === undefined) {
+			const files = Object.fromEntries(
+				[...this.files]
+					.filter(([key]) => key.startsWith(prefix))
+					.map(([key, content]) => [key.slice(prefix.length), content]),
+			);
+			this.json(response, 200, { files });
+			return;
+		}
+		const key = prefix + decodeURIComponent(rawName);
+		if (method === "PUT") {
+			this.files.set(key, text);
+			response.writeHead(204).end();
+		} else if (this.files.has(key)) {
+			response.writeHead(200, { "content-type": "text/plain" });
+			response.end(this.files.get(key));
+		} else {
+			this.json(response, 404, { detail: "no such file" });
 		}
 	}
 

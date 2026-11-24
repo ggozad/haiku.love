@@ -698,6 +698,22 @@ describe("ChatPage", () => {
 		await screen.findByRole("button", { name: "+" });
 	});
 
+	test("runs the app's file calls on the session's files", async () => {
+		const notes = reference("notes");
+		const session = backend.add({ state: { app: notes, app_id: "a1" } });
+		backend.files.set(`${session.id}/notes.txt`, "kept");
+		page();
+		await ready();
+
+		fireEvent.click(await screen.findByRole("button", { name: "Load" }));
+
+		await waitFor(() => expect(state()).toEqual({ note: "kept" }));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(screen.getByTestId("files").textContent).toBe("notes.txt\nkept"),
+		);
+	});
+
 	test("starts a session when there is none", async () => {
 		page();
 		await ready();

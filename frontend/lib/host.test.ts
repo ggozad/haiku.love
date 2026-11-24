@@ -1,6 +1,8 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { FakeBackend } from "../test/backend";
 import type { App, Grants } from "./app";
-import { FixtureHost, granted, HostError } from "./host";
+import { Backend } from "./backend";
+import { FixtureHost, granted, HostError, SessionHost } from "./host";
 
 function app(grants: Grants = {}, files?: Record<string, string>): App {
 	return { data: {}, components: [], handlers: {}, grants, files };
@@ -158,4 +160,58 @@ describe("granted", () => {
 
 		expect((await raised(host.read_file(["a.txt"], {}))).name).toBe("OSError");
 	});
+});
+
+describe("SessionHost", () => {
+	let backend: FakeBackend;
+	let host: SessionHost;
+
+	beforeEach(async () => {
+		backend = new FakeBackend();
+		await backend.start();
+		const session = backend.add({ state: { app_id: "a1" } });
+		host = new SessionHost(new Backend(backend.url), session.id, "a1");
+	});
+
+	afterEach(async () => {
+		await backend.stop();
+	});
+
+	test("writes, reads and lists the session's files", async () => {
+		expect(await host.write_file("a b.txt", "héllo")).toBeNull();
+
+		expect(await host.read_file("a b.txt")).toBe("héllo");
+		expect(await host.list()).toEqual({ "a b.txt": "héllo" });
+	});
+
+	test("raises FileNotFoundError for a file the session lacks", async () => {
+		const error = await raised(host.read_file("a.txt"));
+
+		expect([error.name, error.message]).toEqual(["FileNotFoundError", "a.txt"]);
+	});
+
+	test("raises OSError when the backend refuses a call", async () => {
+		const stale = new SessionHost(new Backend(backend.url), "s1", "old");
+
+		const read = await raised(stale.read_file("a.txt"));
+		const write = await raised(stale.write_file("a.txt", "x"));
+
+		expect([read.name, read.message]).toEqual([
+			"OSError",
+			"the session shows another app",
+		]);
+		expect(write.name).toBe("OSError");
+		await expect(stale.list()).rejects.toThrow("the session shows another app");
+	});
+
+	test("has no fetch or complete in the chat", async () => {
+		expect((await raised(host.fetch())).name).toBe("OSError");
+		expect((await raised(host.complete())).name).toBe("OSError");
+	});
+});
+
+test("a fixture host lists its files", async () => {
+	const host = new FixtureHost({ files: { "a.txt": "one" } });
+
+	expect(await host.list()).toEqual({ "a.txt": "one" });
 });

@@ -1,4 +1,5 @@
 import { type App, origin } from "./app";
+import type { Backend } from "./backend";
 
 export type HostName = "read_file" | "write_file" | "fetch" | "complete";
 
@@ -8,6 +9,8 @@ export interface Host {
 	write_file(path: string, content: string): Promise<null>;
 	fetch(url: string): Promise<string>;
 	complete(prompt: string): Promise<string>;
+	/** The files written so far, by name, for showing. */
+	list(): Promise<Record<string, string>>;
 }
 
 /** An error the handler sees as the Python exception named `type`. */
@@ -57,6 +60,10 @@ export class FixtureHost implements Host {
 		return this.responses[url];
 	}
 
+	async list() {
+		return { ...this.files };
+	}
+
 	async complete(prompt: string) {
 		this.prompts.push(prompt);
 		const reply = this.completions.shift();
@@ -64,6 +71,51 @@ export class FixtureHost implements Host {
 			throw new HostError("RuntimeError", "no completion left");
 		}
 		return reply;
+	}
+}
+
+/** Host functions on the backend for the session's app `app`: its files in the session. */
+export class SessionHost implements Host {
+	constructor(
+		private readonly backend: Backend,
+		private readonly session: string,
+		private readonly app: string,
+	) {}
+
+	async read_file(path: string) {
+		const content = await failing(() =>
+			this.backend.readFile(this.session, this.app, path),
+		);
+		if (content === undefined) throw new HostError("FileNotFoundError", path);
+		return content;
+	}
+
+	async write_file(path: string, content: string) {
+		await failing(() =>
+			this.backend.writeFile(this.session, this.app, path, content),
+		);
+		return null;
+	}
+
+	async fetch(): Promise<string> {
+		throw new HostError("OSError", "fetch is not available in the chat");
+	}
+
+	async complete(): Promise<string> {
+		throw new HostError("OSError", "complete is not available in the chat");
+	}
+
+	list() {
+		return this.backend.listFiles(this.session, this.app);
+	}
+}
+
+/** The call's result, or an OSError naming why the backend refused it. */
+async function failing<T>(call: () => Promise<T>): Promise<T> {
+	try {
+		return await call();
+	} catch (error) {
+		throw new HostError("OSError", (error as Error).message);
 	}
 }
 

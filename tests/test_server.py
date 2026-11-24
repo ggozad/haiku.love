@@ -1,6 +1,7 @@
 import asyncio
 import gc
 import json
+import time
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from typing import Any, Literal
@@ -641,3 +642,151 @@ def test_an_answer_no_command_waits_for_is_refused(
 
     assert unknown.status_code == 404
     assert malformed.status_code == 422
+
+
+FILES_APP = {**EXAMPLE, "grants": {"files": True}}
+
+
+def stored_with_file(client: TestClient) -> tuple[str, dict[str, Any]]:
+    """A session showing FILES_APP as a1, whose files f1 hold a.txt."""
+    session = new_session(client)
+    store = store_of(client)
+    portal = client.portal
+    assert portal is not None
+    first = {"id": "u0", "role": "user", "content": "Notes."}
+    state = {"app": FILES_APP, "app_id": "a1", "files_id": "f1"}
+    portal.call(store.commit_turn, session, "r0", first, [], state)
+    portal.call(store.write_file, session, "f1", "a.txt", "old")
+    return session, first
+
+
+def starting_over() -> FunctionModel:
+    """A chat that starts over, then uses the app, then says it is done."""
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        last = messages[-1]
+        calls = sum(
+            isinstance(part, ToolReturnPart)
+            for message in messages
+            if isinstance(message, ModelRequest)
+            for part in message.parts
+        )
+        if calls == 0 and isinstance(last, ModelRequest):
+            yield {
+                0: DeltaToolCall(
+                    "change_app", '{"request": "Notes.", "start_over": true}'
+                )
+            }
+        elif calls == 1:
+            yield {0: DeltaToolCall("use_app", '{"steps": [{"press": "add"}]}')}
+        else:
+            yield "Done."
+
+    return FunctionModel(stream_function=stream)
+
+
+def test_a_start_over_to_the_same_app_gives_it_new_files(
+    client_for: Any, builder_replying: Any
+) -> None:
+    build, _ = builder_replying("tool", FILES_APP)
+    client = client_for(starting_over(), build)
+    session, first = stored_with_file(client)
+    files = f"/api/sessions/{session}/files"
+    during: dict[str, int] = {}
+
+    with client.stream(
+        "POST",
+        "/v1/chat/stream",
+        json=run_input(session, "Start over.", [first]),
+        headers={"accept": "text/event-stream"},
+    ) as response:
+        for line in response.iter_lines():
+            if not line.startswith("data: "):
+                continue
+            event = json.loads(line.removeprefix("data: "))
+            if event["type"] == "CUSTOM" and event["name"] == "app_steps":
+                new = event["value"]["app_id"]
+                during["stale"] = client.get(f"{files}/a.txt?app=a1").status_code
+                during["empty"] = client.get(f"{files}/a.txt?app={new}").status_code
+                during["write"] = client.put(
+                    f"{files}/b.txt?app={new}", content="new"
+                ).status_code
+                client.post(
+                    f"/api/sessions/{session}/steps/{event['value']['command']}",
+                    json={"start": {}, "states": [{}]},
+                )
+
+    assert during == {"stale": 409, "empty": 404, "write": 204}
+    state = client.get(f"/api/sessions/{session}").json()["state"]
+    assert state["app"] == FILES_APP
+    assert (state["app_id"], state["files_id"]) != ("a1", "f1")
+    assert client.get(f"{files}?app={state['app_id']}").json() == {
+        "files": {"b.txt": "new"}
+    }
+    portal = client.portal
+    assert portal is not None
+    assert portal.call(store_of(client).files, session, "f1") == {}
+
+
+def test_a_stopped_start_over_keeps_the_old_app_and_its_files(
+    client_for: Any, builder_replying: Any
+) -> None:
+    build, _ = builder_replying("tool", FILES_APP)
+    client = client_for(starting_over(), build)
+    session, first = stored_with_file(client)
+    files = f"/api/sessions/{session}/files"
+    new = ""
+
+    with client.stream(
+        "POST",
+        "/v1/chat/stream",
+        json=run_input(session, "Start over.", [first]),
+        headers={"accept": "text/event-stream"},
+    ) as response:
+        for line in response.iter_lines():
+            if line.startswith("data: ") and '"app_steps"' in line:
+                new = json.loads(line.removeprefix("data: "))["value"]["app_id"]
+                client.put(f"{files}/b.txt?app={new}", content="new")
+                break
+
+    store = store_of(client)
+    for _ in range(100):
+        if store.in_flight(session) is None:
+            break
+        time.sleep(0.02)
+    assert store.in_flight(session) is None
+    assert client.get(f"{files}/a.txt?app=a1").text == "old"
+    assert client.get(f"{files}/b.txt?app={new}").status_code == 409
+
+
+def test_an_edit_keeps_the_files_and_shows_them_to_the_agent(
+    client_for: Any, builder_replying: Any
+) -> None:
+    seen: list[str | None] = []
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        seen.append(info.instructions)
+        if len(seen) == 1:
+            yield {0: DeltaToolCall("change_app", '{"request": "Add a title."}')}
+            return
+        yield "Done."
+
+    edited = {**FILES_APP, "data": {"draft": "", "items": [], "title": ""}}
+    build, _ = builder_replying("tool", edited)
+    client = client_for(FunctionModel(stream_function=stream), build)
+    session, first = stored_with_file(client)
+
+    events(client, run_input(session, "Add a title.", [first]))
+
+    state = client.get(f"/api/sessions/{session}").json()["state"]
+    assert state["files_id"] == "f1"
+    assert state["app_id"] != "a1"
+    read = client.get(f"/api/sessions/{session}/files/a.txt?app={state['app_id']}")
+    assert read.text == "old"
+    assert all(
+        s is not None and "- a.txt, 3 bytes, starting:\n  old" in s for s in seen
+    )

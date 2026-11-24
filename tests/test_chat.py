@@ -20,9 +20,10 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 from pydantic_monty import AsyncMonty
 
-from haiku.love.app import CATALOG, Grants
+from haiku.love.app import CATALOG
 from haiku.love.builder import EXAMPLE, builder, edit_description, prompt, rejection
 from haiku.love.chat import (
+    CHAT_GRANTS,
     INSTRUCTIONS,
     Answer,
     AppStepsEvent,
@@ -115,7 +116,7 @@ async def test_the_first_change_builds_from_the_request_alone(
 
     assert reply == "Here is your todo list."
     assert deps.state["app"] == EXAMPLE
-    assert user_prompts(built[0]) == [prompt("A todo list.", Grants())]
+    assert user_prompts(built[0]) == [prompt("A todo list.", CHAT_GRANTS)]
     assert tool_returns(said[1]) == ["The app is on screen."]
 
 
@@ -139,7 +140,7 @@ async def test_a_later_change_hands_the_builder_the_current_app(
 
     assert deps.state["app"] == EXAMPLE
     assert user_prompts(built[0]) == [
-        prompt(edit_description(COUNTER, "Make it a todo list.", "tool"), Grants())
+        prompt(edit_description(COUNTER, "Make it a todo list.", "tool"), CHAT_GRANTS)
     ]
 
 
@@ -152,7 +153,125 @@ async def test_starting_over_builds_from_the_request_alone(
     _, deps = await chat(pool, talk, build, state={"app": COUNTER})
 
     assert deps.state["app"] == EXAMPLE
-    assert user_prompts(built[0]) == [prompt("A todo list.", Grants())]
+    assert user_prompts(built[0]) == [prompt("A todo list.", CHAT_GRANTS)]
+
+
+async def test_the_first_app_gets_its_files(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, _ = chat_replying(["A counter."], "Done.")
+    build, _ = builder_replying("tool", COUNTER)
+
+    _, deps = await chat(pool, talk, build)
+
+    assert isinstance(deps.state["files_id"], str) and deps.state["files_id"]
+
+
+async def test_an_edit_keeps_the_files_of_the_app_on_screen(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, _ = chat_replying(["Make it a todo list."], "Done.")
+    build, _ = builder_replying("tool", EXAMPLE)
+    state = {"app": COUNTER, "app_id": "a1", "files_id": "f1"}
+
+    _, deps = await chat(pool, talk, build, state=state)
+
+    assert deps.state["files_id"] == "f1"
+    assert deps.state["app_id"] != "a1"
+
+
+async def test_starting_over_gives_new_ids_even_for_the_same_app(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, _ = chat_replying([("start over", "A counter.")], "Done.")
+    build, _ = builder_replying("tool", COUNTER)
+    state = {"app": COUNTER, "app_id": "a1", "files_id": "f1"}
+    live = {"data": {"count": 3}, "presses": []}
+
+    _, deps = await chat(pool, talk, build, state=state, live=live)
+
+    assert deps.state["app"] == COUNTER
+    assert deps.state["app_id"] not in ("a1", "")
+    assert deps.state["files_id"] not in ("f1", "")
+    assert deps.live == {"data": None, "presses": []}
+
+
+async def test_the_instructions_list_the_apps_files(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, said = chat_replying("I see.")
+    build, _ = builder_replying("tool")
+    app = {**EXAMPLE, "grants": {"files": True}}
+    long = "x" * 100
+    files = {"notes.txt": f"one\ntwo\nthree\nfour\n{long}", "empty.txt": ""}
+    asked: list[str] = []
+
+    async def read(files_id: str) -> dict[str, str]:
+        asked.append(files_id)
+        return files
+
+    deps = ChatDeps(
+        pool=pool,
+        builder=builder(build),
+        state={"app": app, "app_id": "a1", "files_id": "f1"},
+        files=read,
+    )
+    await chat_agent(talk).run("What is in it?", deps=deps)
+
+    [seen] = instructions(said)
+    assert seen is not None
+    assert (
+        "Its files:\n"
+        "- notes.txt, 119 bytes, starting:\n"
+        "  one\n"
+        "  two\n"
+        "  three\n"
+        "- empty.txt, 0 bytes"
+    ) in seen
+    assert asked == ["f1"]
+
+
+async def test_the_instructions_list_starting_files_under_written_ones(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, said = chat_replying("I see.")
+    build, _ = builder_replying("tool")
+    app = {
+        **EXAMPLE,
+        "grants": {"files": True},
+        "files": {"a.txt": "start", "b.txt": "start"},
+    }
+
+    async def read(files_id: str) -> dict[str, str]:
+        return {"b.txt": "written"}
+
+    deps = ChatDeps(
+        pool=pool,
+        builder=builder(build),
+        state={"app": app, "app_id": "a1", "files_id": "f1"},
+        files=read,
+    )
+    await chat_agent(talk).run("What is in it?", deps=deps)
+
+    [seen] = instructions(said)
+    assert seen is not None
+    assert (
+        "- a.txt, 5 bytes, starting:\n  start\n- b.txt, 7 bytes, starting:\n  written"
+        in seen
+    )
+
+
+async def test_the_instructions_say_when_an_app_with_files_has_none(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, said = chat_replying("I see.")
+    build, _ = builder_replying("tool")
+    app = {**EXAMPLE, "grants": {"files": True}}
+
+    await chat(pool, talk, build, state={"app": app, "app_id": "a1", "files_id": "f1"})
+
+    [seen] = instructions(said)
+    assert seen is not None and "It has no files yet." in seen
 
 
 async def test_a_failed_change_keeps_the_app(
@@ -178,7 +297,7 @@ async def test_a_second_change_in_one_response_sees_the_first(
     _, deps = await chat(pool, talk, build)
 
     assert user_prompts(built[1]) == [
-        prompt(edit_description(EXAMPLE, "A counter.", "tool"), Grants())
+        prompt(edit_description(EXAMPLE, "A counter.", "tool"), CHAT_GRANTS)
     ]
     assert deps.state["app"] == COUNTER
 
@@ -215,7 +334,12 @@ async def test_the_instructions_say_what_the_app_on_screen_may_reach(
     build, _ = builder_replying("tool")
     grants = {"files": True, "fetch": ["https://a.example"], "complete": True}
 
-    await chat(pool, talk, build, state={"app": {**EXAMPLE, "grants": grants}})
+    await chat(
+        pool,
+        talk,
+        build,
+        state={"app": {**EXAMPLE, "grants": grants}, "files_id": "f1"},
+    )
 
     [seen] = instructions(said)
     assert seen is not None
@@ -239,13 +363,15 @@ async def test_the_instructions_say_nothing_of_grants_for_an_app_without_any(
 async def test_a_change_to_an_app_declaring_grants_fails_and_keeps_the_app(
     pool: AsyncMonty, chat_replying: Any, builder_replying: Any
 ) -> None:
-    talk, said = chat_replying(["Save it to a file."], "That failed.")
-    build, _ = builder_replying("tool", {**COUNTER, "grants": {"files": True}})
+    talk, said = chat_replying(["Show the weather."], "That failed.")
+    grants = {"fetch": ["https://a.example"], "complete": True}
+    build, _ = builder_replying("tool", {**COUNTER, "grants": grants})
 
     _, deps = await chat(pool, talk, build, state={"app": COUNTER, "app_id": "a1"})
 
     assert tool_returns(said[1]) == [
-        "The change failed: the app declares host functions it may not have: files."
+        "The change failed: the app declares host functions it may not have: "
+        "complete, fetch from https://a.example."
     ]
     assert deps.state == {"app": COUNTER, "app_id": "a1"}
 
@@ -596,8 +722,8 @@ async def test_changes_in_one_response_run_in_order(
     _, deps = await chat(pool, talk, FunctionModel(respond))
 
     assert started == [
-        prompt("A counter.", Grants()),
-        prompt(edit_description(COUNTER, "A todo list.", "tool"), Grants()),
+        prompt("A counter.", CHAT_GRANTS),
+        prompt(edit_description(COUNTER, "A todo list.", "tool"), CHAT_GRANTS),
     ]
     assert deps.state["app"] == EXAMPLE
 
