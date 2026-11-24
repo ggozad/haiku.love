@@ -35,10 +35,12 @@ pnpm test
 ```
 
 `http://localhost:3000/` is the chat: describe an app, answer the agent's
-questions, and the app it builds opens beside the conversation. The session
-menu starts, switches, renames and deletes sessions, and downloads a session's
-app. The frontend forwards `/api/backend/*` to `HAIKU_LOVE_BACKEND_URL`
-(`http://127.0.0.1:8000` by default), read on each request.
+questions, and the app it builds opens beside the conversation. Ask for changes
+in the same session and the changed app replaces it, with its own initial data.
+Each session holds one app. The session menu starts, switches, renames and
+deletes sessions, and downloads a session's app. The frontend forwards
+`/api/backend/*` to `HAIKU_LOVE_BACKEND_URL` (`http://127.0.0.1:8000` by
+default), read on each request.
 
 `http://localhost:3000/preview` lists the eval's reference apps and the test
 apps, and opens an App pasted as JSON (the `app` of a row in
@@ -61,3 +63,8 @@ uv run python -m evals.build --model gemma                              # every 
 uv run python -m evals.build --model gemma-express                      # the surface in A2UI Express
 uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baseline>.jsonl
 ```
+
+Each case in `evals/cases.yaml` describes an app, plays a script through the
+built app and checks the resulting state. A case in the `edits` tier names a
+`start` app in `evals/reference/` and describes a change to it: the builder
+gets the start app, then the change.

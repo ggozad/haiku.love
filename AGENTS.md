@@ -42,7 +42,7 @@ haiku/                   # NO __init__.py (implicit namespace package)
     ├── sessions.py      # Sessions: chat sessions in one SQLite file (HAIKU_LOVE_SESSIONS, default sessions.db), messages, state and committed run ids; admit/release hold a session for one run; the /api/sessions routes, /app downloads the session's App
     └── telemetry.py     # configure_logfire(): whether a token was found
 evals/
-├── cases.yaml           # the build eval's cases (tiers state, lists, host, screens, complex): description, grants, fixture, script, expected state, files and prompts
+├── cases.yaml           # the build eval's cases (tiers state, lists, host, screens, complex, edits): description, an edit case's start app, grants, fixture, script, expected state, files and prompts
 ├── reference/           # a hand-written app per case; tests/test_evals.py proves each passes its case
 ├── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
 └── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
@@ -251,6 +251,12 @@ uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baselin
 - A case's description gives any initial list or object its expected state
   depends on as exact JSON, e.g. `/items starts as [{"name": "bread"}, ...]`,
   never in prose, and a test checks it against the reference app's data.
+  An edit case takes its initial data from its start app.
+- An edit case names a `start` app in `evals/reference/`, and its
+  description is the change. The builder gets the start app, in the run's
+  output format, then the change. Its script also presses the start app's
+  buttons, so an edit that breaks one fails, and the unchanged start app must
+  fail the case. The fingerprint hashes the start app's content.
 - A new case gets a reference app in `evals/reference/`, and the reference
   must pass. Changing a case changes its fingerprint, so runs before and after
   do not pair on it. Fields left at their default do not count, so a new
