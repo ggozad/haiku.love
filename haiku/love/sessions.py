@@ -14,7 +14,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 PAYLOAD_VERSION = 1
 DEFAULT_TITLE = "New session"
 TITLE_LENGTH = 60
@@ -40,7 +40,9 @@ class Sessions:
     """Chat sessions in one SQLite file, one row per session.
 
     A session's `data` holds its AG-UI messages, its state (the app) and the
-    ids of its committed runs. The server runs as one worker, so the in-flight
+    ids of its committed runs. The `live` and `presses` tables hold each app's
+    data in the user's preview and their presses on it, written apart from
+    the turns. The server runs as one worker, so the in-flight
     table here is the only record of which run holds a session.
     """
 
@@ -71,6 +73,17 @@ class Sessions:
                 "id TEXT PRIMARY KEY, title TEXT NOT NULL, "
                 "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, "
                 "data TEXT NOT NULL)"
+            )
+            await db.execute(
+                "CREATE TABLE IF NOT EXISTS live ("
+                "session_id TEXT NOT NULL, app TEXT NOT NULL, data TEXT NOT NULL, "
+                "PRIMARY KEY (session_id, app))"
+            )
+            await db.execute(
+                "CREATE TABLE IF NOT EXISTS presses ("
+                "seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, "
+                "session_id TEXT NOT NULL, app TEXT NOT NULL, "
+                "action TEXT NOT NULL, context TEXT NOT NULL)"
             )
             await db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             await db.commit()
@@ -206,6 +219,8 @@ class Sessions:
             await self.get(session_id)
             db = await self.connection()
             await db.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+            await db.execute("DELETE FROM live WHERE session_id = ?", (session_id,))
+            await db.execute("DELETE FROM presses WHERE session_id = ?", (session_id,))
             await db.commit()
         finally:
             self.release(session_id, token)
@@ -217,8 +232,12 @@ class Sessions:
         user_message: dict[str, Any],
         new_messages: list[dict[str, Any]],
         state: dict[str, Any],
+        seen: int = 0,
     ) -> None:
-        """Store one finished turn: the user's message, the run's messages and the state it left."""
+        """Store one finished turn: the user's message, the run's messages and the state it left.
+
+        The live data of other apps goes, and so do the presses up to `seen`, the ones the run showed the agent.
+        """
         session = await self.get(session_id)
         first = not session["runs"]
         session["messages"].extend([user_message, *new_messages])
@@ -232,6 +251,67 @@ class Sessions:
                     text if len(text) <= TITLE_LENGTH else f"{text[:cut]}..."
                 )
         await self._write(session)
+        db = await self.connection()
+        app = state.get("app_id", "")
+        await db.execute(
+            "DELETE FROM live WHERE session_id = ? AND app != ?", (session_id, app)
+        )
+        await db.execute(
+            "DELETE FROM presses WHERE session_id = ? AND (app != ? OR seq <= ?)",
+            (session_id, app, seen),
+        )
+        await db.commit()
+
+    async def write_live(
+        self,
+        session_id: str,
+        app: str,
+        data: dict[str, Any] | None,
+        presses: list[dict[str, Any]],
+    ) -> None:
+        """Set an app's live data, when given, and add the user's presses, each id once."""
+        await self.get(session_id)
+        db = await self.connection()
+        if data is not None:
+            await db.execute(
+                "INSERT OR REPLACE INTO live (session_id, app, data) VALUES (?, ?, ?)",
+                (session_id, app, json.dumps(data)),
+            )
+        await db.executemany(
+            "INSERT OR IGNORE INTO presses (id, session_id, app, action, context) "
+            "VALUES (?, ?, ?, ?, ?)",
+            [
+                (p["id"], session_id, app, p["action"], json.dumps(p["context"]))
+                for p in presses
+            ],
+        )
+        await db.commit()
+
+    async def live(self, session_id: str, app: str) -> dict[str, Any]:
+        """An app's live data, or None, and the user's presses on it in order."""
+        db = await self.connection()
+        row = await (
+            await db.execute(
+                "SELECT data FROM live WHERE session_id = ? AND app = ?",
+                (session_id, app),
+            )
+        ).fetchone()
+        rows = await db.execute_fetchall(
+            "SELECT seq, action, context FROM presses "
+            "WHERE session_id = ? AND app = ? ORDER BY seq",
+            (session_id, app),
+        )
+        return {
+            "data": None if row is None else json.loads(row["data"]),
+            "presses": [
+                {
+                    "seq": r["seq"],
+                    "action": r["action"],
+                    "context": json.loads(r["context"]),
+                }
+                for r in rows
+            ],
+        }
 
 
 def _sessions(request: Request) -> Sessions:
@@ -252,7 +332,10 @@ async def get_session(request: Request) -> JSONResponse:
     # A run commits before it releases, so a hold read first never hides a stored turn.
     in_flight = sessions.in_flight(session_id)
     session = await sessions.get(session_id)
-    return JSONResponse({**session, "in_flight_run_id": in_flight})
+    live = await sessions.live(session_id, session["state"].get("app_id", ""))
+    return JSONResponse(
+        {**session, "in_flight_run_id": in_flight, "live_data": live["data"]}
+    )
 
 
 async def update_session(request: Request) -> JSONResponse:
@@ -269,6 +352,36 @@ async def update_session(request: Request) -> JSONResponse:
 
 async def delete_session(request: Request) -> Response:
     await _sessions(request).delete(request.path_params["session_id"])
+    return Response(status_code=204)
+
+
+def _press(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and isinstance(value.get("id"), str)
+        and isinstance(value.get("action"), str)
+        and isinstance(value.get("context"), dict)
+    )
+
+
+async def write_live(request: Request) -> Response:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "the body must be an object")
+    data = body.get("data")
+    presses = body.get("presses", [])
+    if data is not None and not isinstance(data, dict):
+        raise HTTPException(400, "data must be an object")
+    if not (isinstance(presses, list) and all(_press(p) for p in presses)):
+        raise HTTPException(
+            400, "presses must be a list of {id, action, context} objects"
+        )
+    await _sessions(request).write_live(
+        request.path_params["session_id"], request.path_params["app"], data, presses
+    )
     return Response(status_code=204)
 
 
@@ -290,4 +403,5 @@ routes = [
     Route("/api/sessions/{session_id}", update_session, methods=["PATCH"]),
     Route("/api/sessions/{session_id}", delete_session, methods=["DELETE"]),
     Route("/api/sessions/{session_id}/app", session_app, methods=["GET"]),
+    Route("/api/sessions/{session_id}/live/{app}", write_live, methods=["PUT"]),
 ]

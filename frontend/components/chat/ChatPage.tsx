@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { AppPane, useOpening } from "@/components/AppPane";
 import { Alert } from "@/components/ui/alert";
+import type { State } from "@/lib/app";
 import {
 	activeSession,
 	Backend,
@@ -22,10 +23,22 @@ import {
 	savePending,
 	settlePending,
 } from "@/lib/chat";
+import { LiveQueue } from "@/lib/live";
 import { useMonty } from "@/lib/monty";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { SessionMenu } from "./SessionMenu";
+
+/**
+ * Notes the data the user left the session's app at, unless the page already
+ * holds the app's data: the page writes every change, so what it holds is at
+ * least as new as any read.
+ */
+function remember(known: Map<string, State>, stored: Session) {
+	const id = stored.state.app_id;
+	if (typeof id === "string" && stored.live_data !== null && !known.has(id))
+		known.set(id, stored.live_data);
+}
 
 function ChatSession({
 	backend,
@@ -75,22 +88,58 @@ function ChatSession({
 		};
 	}, [agent]);
 
+	// The latest data of each app this page has shown, by the app's id.
+	const known = useRef(new Map<string, State>());
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the stored data counts once, on mount
+	useEffect(() => remember(known.current, initial), []);
+	// Stop pressed while a message waits for the app's writes: it is not sent.
+	const stopped = useRef(false);
+	// Each app's writes to the session, by the app's id.
+	const queues = useRef(new Map<string, LiveQueue>());
+	const queue = (id: string) => {
+		let found = queues.current.get(id);
+		if (found === undefined) {
+			found = new LiveQueue(
+				(body) => backend.putLive(sessionId, id, body),
+				(error) =>
+					setNotice(
+						`Your changes to the app could not be saved: ${error.message}`,
+					),
+			);
+			queues.current.set(id, found);
+		}
+		return found;
+	};
+
 	// The pane follows the state's app. The same app again keeps the preview
-	// and what the user did with it. Another app opens afresh.
-	const app = (agent.state as { app?: unknown }).app;
-	const shownKey = app === undefined ? "" : JSON.stringify(app);
+	// and what the user did with it. Another app opens with the data the user
+	// left it at, or its own initial data.
+	const { app, app_id: appId } = agent.state as {
+		app?: unknown;
+		app_id?: string;
+	};
+	const shownKey = app === undefined ? "" : JSON.stringify([appId, app]);
 	const shown = useRef<string | null>(null);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the app's content decides
 	useEffect(() => {
 		if (pool === undefined || shownKey === shown.current) return;
 		shown.current = shownKey;
 		if (shownKey === "") opening.clear();
-		else opening.open(pool, app, []);
+		else
+			opening.open(
+				pool,
+				app,
+				[],
+				appId === undefined
+					? undefined
+					: { id: appId, data: known.current.get(appId) },
+			);
 	}, [shownKey, pool]);
 
 	const show = useCallback(
 		(stored: Session) => {
 			setTitle(stored.title);
+			remember(known.current, stored);
 			agent.setMessages(stored.messages);
 			agent.setState(stored.state);
 		},
@@ -171,9 +220,24 @@ function ChatSession({
 	}, [sessionId, settle]);
 
 	const send = async (text: string) => {
-		changeDraft("");
 		setNotice(null);
 		setRunning(true);
+		stopped.current = false;
+		const saved = await Promise.all(
+			[...queues.current.values()].map((q) => q.flush()),
+		);
+		if (stopped.current) {
+			setRunning(false);
+			return;
+		}
+		if (saved.includes(false)) {
+			setNotice(
+				"Your changes to the app could not be saved, so the message was not sent. Try again.",
+			);
+			setRunning(false);
+			return;
+		}
+		changeDraft("");
 		const run = { runId: crypto.randomUUID(), text };
 		savePending(sessionId, run);
 		const outcome = await runTurn(agent, text, run.runId);
@@ -224,7 +288,10 @@ function ChatSession({
 					draft={draft}
 					onDraftChange={changeDraft}
 					onSend={send}
-					onStop={() => agent.abortRun()}
+					onStop={() => {
+						stopped.current = true;
+						agent.abortRun();
+					}}
 					running={running}
 					blocked={unsettled}
 				/>
@@ -233,7 +300,16 @@ function ChatSession({
 				{pool === undefined ? (
 					<p className="text-sm text-muted-foreground">Starting the sandbox…</p>
 				) : (
-					<AppPane opening={opening} pool={pool} folded />
+					<AppPane
+						opening={opening}
+						pool={pool}
+						folded
+						onChange={(id, data) => {
+							known.current.set(id, data);
+							queue(id).change(data);
+						}}
+						onPress={(id, action, context) => queue(id).press(action, context)}
+					/>
 				)}
 			</section>
 		</div>

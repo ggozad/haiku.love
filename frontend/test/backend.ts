@@ -38,6 +38,13 @@ export class FakeBackend {
 	failNextGet: number | null = null;
 	// A session's reads wait for its gate.
 	readGates = new Map<string, Promise<void>>();
+	// Each app's live data and presses, by "session/app", and every live write as sent.
+	live = new Map<string, { data?: Json; presses: Json[] }>();
+	liveWrites: Json[] = [];
+	// This many of the next live writes fail.
+	failLive = 0;
+	// Live writes answer once this gate opens.
+	liveGate: Promise<void> = Promise.resolve();
 	private server: Server | null = null;
 	private count = 0;
 	url = "";
@@ -117,13 +124,32 @@ export class FakeBackend {
 			this.json(response, 200, { sessions: summaries });
 			return;
 		}
-		const [, , , rawId, rest] = url.split("/");
+		const [, , , rawId, rest, app] = url.split("/");
 		const session = this.sessions.get(decodeURIComponent(rawId));
 		if (session === undefined) {
 			this.json(response, 404, { detail: `no session ${rawId}` });
 			return;
 		}
-		if (rest === "app") {
+		if (rest === "live") {
+			const body = JSON.parse(text) as { data?: Json; presses: Json[] };
+			this.liveWrites.push(body);
+			if (this.failLive > 0) {
+				this.failLive -= 1;
+				this.json(response, 503, { detail: "the store is away" });
+				return;
+			}
+			const key = `${session.id}/${decodeURIComponent(app)}`;
+			const stored = this.live.get(key) ?? { presses: [] };
+			const known = new Set(stored.presses.map((p) => p.id));
+			this.live.set(key, {
+				data: body.data ?? stored.data,
+				presses: [
+					...stored.presses,
+					...body.presses.filter((p) => !known.has(p.id)),
+				],
+			});
+			void this.liveGate.then(() => response.writeHead(204).end());
+		} else if (rest === "app") {
 			this.json(response, 200, session.state.app);
 		} else if (method === "PATCH") {
 			session.title = JSON.parse(text).title;
@@ -136,8 +162,9 @@ export class FakeBackend {
 			this.failNextGet = null;
 			this.json(response, status, { detail: "the store is away" });
 		} else {
+			const live = this.live.get(`${session.id}/${session.state.app_id}`);
 			void (this.readGates.get(session.id) ?? Promise.resolve()).then(() =>
-				this.json(response, 200, session),
+				this.json(response, 200, { ...session, live_data: live?.data ?? null }),
 			);
 		}
 	}
@@ -228,7 +255,7 @@ export function built(
 				content: result,
 				role: "tool",
 			},
-			{ type: "STATE_SNAPSHOT", snapshot: { app } },
+			{ type: "STATE_SNAPSHOT", snapshot: { app, app_id: id } },
 		],
 		messages: [
 			{

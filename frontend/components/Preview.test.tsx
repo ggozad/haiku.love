@@ -92,6 +92,24 @@ describe("Preview", () => {
 		expect(state().count).toBe(0);
 	});
 
+	test("reports each press, whether its handler succeeds or fails", async () => {
+		const pressed: string[] = [];
+		const app = counter("def handle(state, event):\n    return 1 / 0\n");
+		render(
+			<Preview
+				app={app}
+				grants={[]}
+				pool={pool}
+				onPress={(action) => pressed.push(action)}
+			/>,
+		);
+
+		await press();
+		await screen.findByText(/ZeroDivisionError/);
+
+		expect(pressed).toEqual(["go"]);
+	});
+
 	test("makes the surface inert while a handler runs", async () => {
 		render(<Preview app={SLOW_INCREMENT} grants={[]} pool={pool} />);
 		const surface = screen.getByTestId("surface");

@@ -80,6 +80,7 @@ async def turn_events(
     stores nothing. The session is held until the commit lands.
     """
     commit: asyncio.Future[None] | None = None
+    seen = max((p["seq"] for p in deps.live["presses"]), default=0)
 
     async def on_complete(result: AgentRunResult[str]) -> AsyncIterator[BaseEvent]:
         nonlocal commit
@@ -88,7 +89,7 @@ async def turn_events(
             session_id,
             run_id,
             sessions.commit_turn(
-                session_id, run_id, user_message, messages, deps.state
+                session_id, run_id, user_message, messages, deps.state, seen
             ),
         )
         await asyncio.shield(commit)
@@ -109,11 +110,12 @@ async def start_turn(
     run_input: RunAgentInput,
     accept: str | None,
 ) -> tuple[AGUIAdapter[ChatDeps, str], AsyncGenerator[BaseEvent]]:
-    """Hold the session and prepare a run on it: one new user message, the rest from the store."""
+    """Hold the session and prepare a run on it: one new user message, the rest and the live data from the store."""
     session_id, run_id = run_input.thread_id, run_input.run_id
     sessions.admit(session_id, run_id)
     try:
         session = await sessions.get(session_id)
+        deps.live = await sessions.live(session_id, session["state"].get("app_id", ""))
         stored = {message["id"] for message in session["messages"]}
         new = [m for m in run_input.messages if m.id not in stored]
         if (

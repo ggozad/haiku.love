@@ -98,6 +98,10 @@ def snapshots(got: list[dict[str, Any]]) -> list[Any]:
     return [e["snapshot"] for e in got if e["type"] == "STATE_SNAPSHOT"]
 
 
+def apps(got: list[dict[str, Any]]) -> list[Any]:
+    return [snapshot["app"] for snapshot in snapshots(got)]
+
+
 def user_prompts(messages: list[ModelMessage]) -> list[str]:
     return [
         part.content
@@ -119,10 +123,12 @@ def test_a_turn_is_committed_before_the_run_finishes(
     got = events(client, run_input(session, "A todo list."))
 
     types = [e["type"] for e in got]
-    assert snapshots(got) == [{"app": EXAMPLE}, {"app": EXAMPLE}]
+    built, committed = snapshots(got)
+    assert built == committed
+    assert built["app"] == EXAMPLE
     assert types[-2:] == ["STATE_SNAPSHOT", "RUN_FINISHED"]
     stored = client.get(f"/api/sessions/{session}").json()
-    assert stored["state"] == {"app": EXAMPLE}
+    assert stored["state"] == committed
     assert stored["runs"] == ["r1"]
     assert stored["in_flight_run_id"] is None
     assert stored["title"] == "A todo list."
@@ -154,7 +160,7 @@ def test_builds_in_one_response_send_their_apps_in_order(
 
     got = events(client, run_input(new_session(client), "Two apps."))
 
-    assert snapshots(got) == [{"app": EXAMPLE}, {"app": DRAFTED}, {"app": DRAFTED}]
+    assert apps(got) == [EXAMPLE, DRAFTED, DRAFTED]
 
 
 def test_a_later_turn_takes_the_history_and_state_from_the_store(
@@ -174,8 +180,57 @@ def test_a_later_turn_takes_the_history_and_state_from_the_store(
     )
 
     assert user_prompts(said[2]) == ["A todo list.", "What does it do?"]
-    assert snapshots(got) == [{"app": EXAMPLE}]
+    assert apps(got) == [EXAMPLE]
     assert client.get(f"/api/sessions/{session}").json()["runs"] == ["r1", "r2"]
+
+
+def test_a_turn_shows_the_agent_the_live_data_and_keeps_presses_made_during_it(
+    client_for: Any, builder_replying: Any
+) -> None:
+    seen: list[str | None] = []
+    live: dict[str, Any] = {}
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        seen.append(info.instructions)
+        if len(seen) == 1:
+            yield {0: DeltaToolCall("change_app", '{"request": "A todo list."}')}
+            return
+        if len(seen) == 3:
+            await live["store"].write_live(
+                live["session"],
+                live["app_id"],
+                None,
+                [{"id": "p2", "action": "add", "context": {}}],
+            )
+        yield "Done."
+
+    build, _ = builder_replying("tool", EXAMPLE)
+    client = client_for(FunctionModel(stream_function=stream), build)
+    session = new_session(client)
+    events(client, run_input(session, "A todo list."))
+    stored = client.get(f"/api/sessions/{session}").json()
+    app_id = stored["state"]["app_id"]
+    live.update(store=store_of(client), session=session, app_id=app_id)
+    client.put(
+        f"/api/sessions/{session}/live/{app_id}",
+        json={
+            "data": {"draft": "", "items": [{"text": "milk", "done": False}]},
+            "presses": [{"id": "p1", "action": "add", "context": {"text": "milk"}}],
+        },
+    )
+
+    events(client, run_input(session, "What did I do?", stored["messages"], "r2"))
+
+    instructions = seen[2]
+    assert instructions is not None
+    assert '"items": [{"text": "milk", "done": false}]' in instructions
+    assert 'the user pressed: add {"text": "milk"}.' in instructions
+    portal = client.portal
+    assert portal is not None
+    left = portal.call(store_of(client).live, session, app_id)
+    assert [p["context"] for p in left["presses"]] == [{}]
 
 
 def test_a_later_turn_edits_the_stored_app_in_the_routes_format(
@@ -191,7 +246,7 @@ def test_a_later_turn_edits_the_stored_app_in_the_routes_format(
     got = events(client, run_input(session, "Keep the draft.", stored, "r2"))
 
     assert to_reply(EXAMPLE) in user_prompts(built[1])[0]
-    assert snapshots(got)[-1] == {"app": DRAFTED}
+    assert apps(got)[-1] == DRAFTED
 
 
 def test_a_quiet_run_keeps_its_stream_alive(tmp_path: Path, chat_replying: Any) -> None:
@@ -376,10 +431,11 @@ async def test_leaving_during_the_commit_does_not_undo_it(
             user_message: dict[str, Any],
             new_messages: list[dict[str, Any]],
             state: dict[str, Any],
+            seen: int = 0,
         ) -> None:
             await landing.wait()
             await super().commit_turn(
-                session_id, run_id, user_message, new_messages, state
+                session_id, run_id, user_message, new_messages, state, seen
             )
 
     slow = SlowStore(tmp_path / "slow.db")

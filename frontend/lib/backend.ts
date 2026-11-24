@@ -1,4 +1,6 @@
 import type { Message } from "@ag-ui/client";
+import type { State } from "./app";
+import type { LiveWrite } from "./live";
 
 export interface SessionSummary {
 	id: string;
@@ -12,6 +14,8 @@ export interface Session extends SessionSummary {
 	state: Record<string, unknown>;
 	runs: string[];
 	in_flight_run_id: string | null;
+	/** The data of the session's app in the user's preview, or null for its initial data. */
+	live_data: State | null;
 }
 
 export type RunOutcome = "stored" | "not-stored" | "pending";
@@ -83,6 +87,19 @@ export class Backend {
 				body: JSON.stringify({ title }),
 			}),
 		);
+	}
+
+	/** Sets the live data of one of the session's apps and adds the user's presses on it. */
+	async putLive(id: string, app: string, body: LiveWrite): Promise<void> {
+		const response = await fetch(
+			`${this.session(id)}/live/${encodeURIComponent(app)}`,
+			{
+				method: "PUT",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(body),
+			},
+		);
+		if (!response.ok) await decoded(response);
 	}
 
 	async delete(id: string): Promise<void> {

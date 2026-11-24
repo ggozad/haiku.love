@@ -70,6 +70,7 @@ async def chat(
     output: Output = "tool",
     retries: int = 3,
     state: dict[str, Any] | None = None,
+    live: dict[str, Any] | None = None,
 ) -> tuple[str, ChatDeps]:
     deps = ChatDeps(
         pool=pool,
@@ -77,6 +78,8 @@ async def chat(
         output=output,
         state=state or {},
     )
+    if live is not None:
+        deps.live = live
     result = await chat_agent(chat_model).run("I want an app.", deps=deps)
     return result.output, deps
 
@@ -103,7 +106,7 @@ async def test_the_first_change_builds_from_the_request_alone(
     reply, deps = await chat(pool, talk, build)
 
     assert reply == "Here is your todo list."
-    assert deps.state == {"app": EXAMPLE}
+    assert deps.state["app"] == EXAMPLE
     assert user_prompts(built[0]) == [prompt("A todo list.", [])]
     assert tool_returns(said[1]) == ["The app is on screen."]
 
@@ -126,7 +129,7 @@ async def test_a_later_change_hands_the_builder_the_current_app(
 
     _, deps = await chat(pool, talk, build, state={"app": COUNTER})
 
-    assert deps.state == {"app": EXAMPLE}
+    assert deps.state["app"] == EXAMPLE
     assert user_prompts(built[0]) == [
         prompt(edit_description(COUNTER, "Make it a todo list.", "tool"), [])
     ]
@@ -140,7 +143,7 @@ async def test_starting_over_builds_from_the_request_alone(
 
     _, deps = await chat(pool, talk, build, state={"app": COUNTER})
 
-    assert deps.state == {"app": EXAMPLE}
+    assert deps.state["app"] == EXAMPLE
     assert user_prompts(built[0]) == [prompt("A todo list.", [])]
 
 
@@ -169,7 +172,7 @@ async def test_a_second_change_in_one_response_sees_the_first(
     assert user_prompts(built[1]) == [
         prompt(edit_description(EXAMPLE, "A counter.", "tool"), [])
     ]
-    assert deps.state == {"app": COUNTER}
+    assert deps.state["app"] == COUNTER
 
 
 async def test_the_instructions_name_the_app_on_screen(
@@ -192,7 +195,73 @@ async def test_the_instructions_name_the_app_on_screen(
     before, after = seen
     assert before is not None and "There is no app yet." in before
     assert after is not None
-    assert f"The app on screen:\n{outline(EXAMPLE)}\nIts data: draft, items." in after
+    assert (
+        f"The app on screen:\n{outline(EXAMPLE)}\n"
+        'Its data now: {"draft": "", "items": []}.'
+    ) in after
+
+
+async def test_the_instructions_show_the_live_data_and_the_users_presses(
+    pool: AsyncMonty, builder_replying: Any
+) -> None:
+    seen: list[str | None] = []
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append(info.instructions)
+        return ModelResponse(parts=[TextPart("I see.")])
+
+    build, _ = builder_replying("tool")
+    live = {
+        "data": {"draft": "", "items": [{"text": "milk", "done": False}]},
+        "presses": [
+            {"seq": 4, "action": "add", "context": {"text": "milk"}},
+            {"seq": 5, "action": "toggle", "context": {"id": 1}},
+        ],
+    }
+
+    await chat(pool, FunctionModel(respond), build, state={"app": EXAMPLE}, live=live)
+
+    [instructions] = seen
+    assert instructions is not None
+    assert (
+        'Its data now: {"draft": "", "items": [{"text": "milk", "done": false}]}.\n'
+        "Since your last message the user pressed: "
+        'add {"text": "milk"}, toggle {"id": 1}.'
+    ) in instructions
+
+
+async def test_a_change_that_leaves_the_app_as_it_was_keeps_its_id_and_data(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, _ = chat_replying(["Keep it."], "Nothing changed.")
+    build, _ = builder_replying("tool", COUNTER)
+    live = {"data": {"count": 3}, "presses": []}
+
+    _, deps = await chat(
+        pool, talk, build, state={"app": COUNTER, "app_id": "same"}, live=live
+    )
+
+    assert deps.state == {"app": COUNTER, "app_id": "same"}
+    assert deps.live == live
+
+
+async def test_a_change_gives_the_app_a_new_id_and_starts_its_data_afresh(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, _ = chat_replying(["Add a reset."], "Done.")
+    build, _ = builder_replying("tool", EXAMPLE)
+    live = {
+        "data": {"count": 3},
+        "presses": [{"seq": 1, "action": "add", "context": {}}],
+    }
+
+    _, deps = await chat(
+        pool, talk, build, state={"app": COUNTER, "app_id": "old"}, live=live
+    )
+
+    assert isinstance(deps.state["app_id"], str)
+    assert deps.state["app_id"] != "old"
+    assert deps.live == {"data": None, "presses": []}
 
 
 ADD_MILK = [{"fill": "/draft", "value": "milk"}, {"press": "add"}]
@@ -376,7 +445,7 @@ async def test_changes_in_one_response_run_in_order(
         prompt("A counter.", []),
         prompt(edit_description(COUNTER, "A todo list.", "tool"), []),
     ]
-    assert deps.state == {"app": EXAMPLE}
+    assert deps.state["app"] == EXAMPLE
 
 
 def test_a_rejection_without_a_known_cause_is_the_error_itself() -> None:

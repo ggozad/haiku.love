@@ -3,7 +3,7 @@
 import type { Monty } from "@pydantic/monty/wasm";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import { type App, validationErrors } from "@/lib/app";
+import { type App, type State, validationErrors } from "@/lib/app";
 
 // The renderer's custom elements need a browser, so the server never loads them.
 const Preview = dynamic(() => import("./Preview").then((m) => m.Preview), {
@@ -14,13 +14,25 @@ interface Opened {
 	key: number;
 	app: App;
 	grants: string[] | null;
+	/** Who the app is to its session, and the data it starts from. */
+	live?: Live;
+}
+
+export interface Live {
+	id: string;
+	data?: State;
 }
 
 export interface Opening {
 	errors: string[];
 	opened: Opened | undefined;
 	/** Validates the app and opens it, unless a later open or refusal came first. */
-	open(pool: Monty, app: unknown, grants: string[] | null): Promise<void>;
+	open(
+		pool: Monty,
+		app: unknown,
+		grants: string[] | null,
+		live?: Live,
+	): Promise<void>;
 	/** Shows the errors in place of any app. */
 	refuse(errors: string[]): void;
 	/** Removes the app and its errors, and drops any open still validating. */
@@ -40,7 +52,12 @@ export function useOpening(): Opening {
 		[],
 	);
 
-	async function open(pool: Monty, app: unknown, grants: string[] | null) {
+	async function open(
+		pool: Monty,
+		app: unknown,
+		grants: string[] | null,
+		live?: Live,
+	) {
 		const key = ++opens.current;
 		let found: string[];
 		try {
@@ -50,7 +67,9 @@ export function useOpening(): Opening {
 		}
 		if (key !== opens.current) return;
 		setErrors(found);
-		setOpened(found.length > 0 ? undefined : { key, app: app as App, grants });
+		setOpened(
+			found.length > 0 ? undefined : { key, app: app as App, grants, live },
+		);
 	}
 
 	function refuse(errors: string[]) {
@@ -62,16 +81,25 @@ export function useOpening(): Opening {
 	return { errors, opened, open, refuse, clear: () => refuse([]) };
 }
 
-/** Why the app cannot open, or its preview. `folded` folds the preview's data and Reset away. */
+/**
+ * Why the app cannot open, or its preview. `folded` folds the preview's data
+ * and Reset away. An app opened with a live id reports its data changes and
+ * presses under that id.
+ */
 export function AppPane({
 	opening,
 	pool,
 	folded = false,
+	onChange,
+	onPress,
 }: {
 	opening: Opening;
 	pool: Monty;
 	folded?: boolean;
+	onChange?: (id: string, data: State) => void;
+	onPress?: (id: string, action: string, context: State) => void;
 }) {
+	const live = opening.opened?.live;
 	return (
 		<main>
 			{opening.errors.length > 0 && (
@@ -88,6 +116,11 @@ export function AppPane({
 					grants={opening.opened.grants}
 					pool={pool}
 					folded={folded}
+					start={live?.data}
+					onChange={live && ((data) => onChange?.(live.id, data))}
+					onPress={
+						live && ((action, context) => onPress?.(live.id, action, context))
+					}
 				/>
 			)}
 		</main>

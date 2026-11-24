@@ -1,5 +1,6 @@
 import json
 import re
+import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -40,12 +41,14 @@ How to work:
 
 @dataclass
 class ChatDeps:
-    """What a chat run uses: the pool, the builder, and the session's state, which holds the app."""
+    """What a chat run uses: the pool, the builder, the session's state, which holds the app, and its live data."""
 
     pool: AsyncMonty
     builder: Agent[AsyncMonty, App]
     output: Literal["tool", "native", "express"] = "tool"
     state: dict[str, Any] = field(default_factory=dict)
+    # The app's data in the user's preview, or None for its initial data, and their presses since their last message.
+    live: dict[str, Any] = field(default_factory=lambda: {"data": None, "presses": []})
 
 
 def shown(value: Any) -> str:
@@ -111,8 +114,15 @@ def on_screen(ctx: RunContext[ChatDeps]) -> str:
     app = ctx.deps.state.get("app")
     if app is None:
         return "There is no app yet."
-    data = ", ".join(app["data"]) or "none"
-    return f"The app on screen:\n{outline(app)}\nIts data: {data}."
+    live = ctx.deps.live
+    data = app["data"] if live["data"] is None else live["data"]
+    text = f"The app on screen:\n{outline(app)}\nIts data now: {json.dumps(data)}."
+    if live["presses"]:
+        pressed = ", ".join(
+            f"{p['action']} {json.dumps(p['context'])}" for p in live["presses"]
+        )
+        text += f"\nSince your last message the user pressed: {pressed}."
+    return text
 
 
 async def change_app(
@@ -134,7 +144,10 @@ async def change_app(
         built = await build(ctx.deps.builder, ctx.deps.pool, description, [])
     except UnexpectedModelBehavior as error:
         return f"The change failed: {rejection(error)}"
-    ctx.deps.state["app"] = built.model_dump()
+    if built.model_dump() != app:
+        ctx.deps.state["app"] = built.model_dump()
+        ctx.deps.state["app_id"] = uuid.uuid4().hex
+        ctx.deps.live = {"data": None, "presses": []}
     return ToolReturn(
         return_value="The app is on screen.",
         metadata=[StateSnapshotEvent(snapshot=dict(ctx.deps.state))],

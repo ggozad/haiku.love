@@ -312,3 +312,180 @@ async def test_a_reopened_store_keeps_its_sessions(tmp_path: Path) -> None:
         assert (await second.get(session))["id"] == session
     finally:
         await second.aclose()
+
+
+def press(id: str, action: str = "add", **context: Any) -> dict[str, Any]:
+    return {"id": id, "action": action, "context": context}
+
+
+async def test_live_data_and_presses_are_stored_per_app(sessions: Sessions) -> None:
+    session = (await sessions.create())["id"]
+
+    await sessions.write_live(session, "a1", {"count": 1}, [press("p1", n=1)])
+    await sessions.write_live(session, "a1", {"count": 2}, [press("p2", n=2)])
+    await sessions.write_live(session, "a2", {"other": True}, [])
+
+    live = await sessions.live(session, "a1")
+    assert live["data"] == {"count": 2}
+    assert [(p["action"], p["context"]) for p in live["presses"]] == [
+        ("add", {"n": 1}),
+        ("add", {"n": 2}),
+    ]
+    assert live["presses"][0]["seq"] < live["presses"][1]["seq"]
+    assert (await sessions.live(session, "a2"))["data"] == {"other": True}
+    assert await sessions.live(session, "a3") == {"data": None, "presses": []}
+
+
+async def test_a_write_without_data_keeps_the_stored_data(sessions: Sessions) -> None:
+    session = (await sessions.create())["id"]
+    await sessions.write_live(session, "a1", {"count": 1}, [])
+
+    await sessions.write_live(session, "a1", None, [press("p1")])
+
+    live = await sessions.live(session, "a1")
+    assert live["data"] == {"count": 1}
+    assert len(live["presses"]) == 1
+
+
+async def test_a_retried_press_is_stored_once(sessions: Sessions) -> None:
+    session = (await sessions.create())["id"]
+
+    await sessions.write_live(session, "a1", {}, [press("p1")])
+    await sessions.write_live(session, "a1", {}, [press("p1"), press("p2")])
+
+    assert len((await sessions.live(session, "a1"))["presses"]) == 2
+
+
+async def test_live_writes_go_through_while_a_run_holds_the_session(
+    sessions: Sessions,
+) -> None:
+    session = (await sessions.create())["id"]
+    sessions.admit(session, "r1")
+
+    await sessions.write_live(session, "a1", {"count": 3}, [])
+
+    assert (await sessions.live(session, "a1"))["data"] == {"count": 3}
+
+
+async def test_a_live_write_to_an_unknown_session_is_refused(
+    sessions: Sessions,
+) -> None:
+    with pytest.raises(HTTPException) as raised:
+        await sessions.write_live("missing", "a1", {}, [])
+
+    assert raised.value.status_code == 404
+
+
+async def test_a_commit_drops_the_presses_its_run_saw_and_other_apps_live_data(
+    sessions: Sessions,
+) -> None:
+    session = (await sessions.create())["id"]
+    await sessions.write_live(session, "a1", {"count": 1}, [press("p1")])
+    await sessions.write_live(session, "a2", {"other": True}, [press("p2")])
+    seen = (await sessions.live(session, "a1"))["presses"][0]["seq"]
+    await sessions.write_live(session, "a1", {"count": 2}, [press("p3")])
+
+    await sessions.commit_turn(
+        session, "r1", user("Hi."), [], {"app": EXAMPLE, "app_id": "a1"}, seen
+    )
+
+    live = await sessions.live(session, "a1")
+    assert live["data"] == {"count": 2}
+    assert [p["context"] for p in live["presses"]] == [{}]
+    assert len(live["presses"]) == 1
+    assert await sessions.live(session, "a2") == {"data": None, "presses": []}
+
+
+async def test_a_commit_without_an_app_drops_all_live_data(
+    sessions: Sessions,
+) -> None:
+    session = (await sessions.create())["id"]
+    await sessions.write_live(session, "a1", {"count": 1}, [press("p1")])
+
+    await sessions.commit_turn(session, "r1", user("Hi."), [], {})
+
+    assert await sessions.live(session, "a1") == {"data": None, "presses": []}
+
+
+async def test_a_live_write_and_a_commit_at_once_both_land(
+    sessions: Sessions,
+) -> None:
+    session = (await sessions.create())["id"]
+
+    await asyncio.gather(
+        sessions.commit_turn(
+            session, "r1", user("Hi."), [], {"app": EXAMPLE, "app_id": "a1"}
+        ),
+        sessions.write_live(session, "a1", {"count": 5}, [press("p1")]),
+    )
+
+    assert (await sessions.get(session))["runs"] == ["r1"]
+    live = await sessions.live(session, "a1")
+    assert live["data"] == {"count": 5}
+    assert len(live["presses"]) == 1
+
+
+async def test_a_deleted_session_takes_its_live_data(sessions: Sessions) -> None:
+    session = (await sessions.create())["id"]
+    await sessions.write_live(session, "a1", {"count": 1}, [press("p1")])
+
+    await sessions.delete(session)
+
+    assert await sessions.live(session, "a1") == {"data": None, "presses": []}
+
+
+def test_the_live_route_stores_data_and_the_session_shows_its_apps(
+    served: tuple[TestClient, Sessions],
+) -> None:
+    client, store = served
+    session = client.post("/api/sessions").json()["id"]
+    portal = client.portal
+    assert portal is not None
+    portal.call(
+        store.commit_turn,
+        session,
+        "r1",
+        user("A todo list."),
+        [],
+        {"app": EXAMPLE, "app_id": "a1"},
+    )
+
+    written = client.put(
+        f"/api/sessions/{session}/live/a1",
+        json={"data": {"draft": "x", "items": []}, "presses": [press("p1")]},
+    )
+
+    assert written.status_code == 204
+    assert client.get(f"/api/sessions/{session}").json()["live_data"] == {
+        "draft": "x",
+        "items": [],
+    }
+
+
+def test_a_session_without_live_data_shows_none(client: TestClient) -> None:
+    session = client.post("/api/sessions").json()["id"]
+
+    assert client.get(f"/api/sessions/{session}").json()["live_data"] is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "not json",
+        "[]",
+        '{"data": []}',
+        '{"presses": {}}',
+        '{"presses": [{"id": 1, "action": "add", "context": {}}]}',
+        '{"presses": [{"id": "p", "action": 2, "context": {}}]}',
+        '{"presses": [{"id": "p", "action": "add", "context": []}]}',
+        '{"presses": ["p"]}',
+    ],
+)
+def test_a_live_write_needs_data_or_presses_in_shape(
+    client: TestClient, body: str
+) -> None:
+    session = client.post("/api/sessions").json()["id"]
+
+    response = client.put(f"/api/sessions/{session}/live/a1", content=body)
+
+    assert response.status_code == 400

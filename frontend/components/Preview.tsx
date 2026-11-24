@@ -22,26 +22,47 @@ interface Props {
 	pool: Monty;
 	/** Fold the data model and Reset under a closed "Data" toggle. */
 	folded?: boolean;
+	/** The data to start from, when not the app's initial data. */
+	start?: State;
+	/** Each change of the data model. */
+	onChange?: (data: State) => void;
+	/** Each press, with its context, once its handler has run or failed. */
+	onPress?: (action: string, context: State) => void;
 }
 
 /** An app's surface with its handlers on Monty, its data model and its last handler failure. */
-export function Preview({ app, grants, pool, folded = false }: Props) {
+export function Preview({
+	app,
+	grants,
+	pool,
+	folded = false,
+	start,
+	onChange,
+	onPress,
+}: Props) {
 	const [rendering] = useState(() => {
 		const created = processor((action) => run(action));
-		created.processMessages(operations(app));
+		created.processMessages(operations({ ...app, data: start ?? app.data }));
 		return created;
 	});
 	const surface = rendering.model.getSurface(SURFACE_ID) as SurfaceModel;
-	const [state, setState] = useState<State>(app.data);
+	const [state, setState] = useState<State>(start ?? app.data);
+	// The latest callbacks, read when the data model changes or a press lands.
+	const report = useRef({ onChange, onPress });
+	useEffect(() => {
+		report.current = { onChange, onPress };
+	});
 	const [failure, setFailure] = useState<HandlerFailed>();
 	const [busy, setBusy] = useState(false);
 	// A result from an earlier generation, before a reset or unmount, is dropped.
 	const generation = useRef(0);
 
 	useEffect(() => {
-		const subscription = surface.dataModel.subscribe("/", () =>
-			setState(structuredClone(surface.dataModel.get("/"))),
-		);
+		const subscription = surface.dataModel.subscribe("/", () => {
+			const now = structuredClone(surface.dataModel.get("/"));
+			setState(now);
+			report.current.onChange?.(now);
+		});
 		return () => {
 			subscription.unsubscribe();
 			generation.current += 1;
@@ -59,6 +80,7 @@ export function Preview({ app, grants, pool, folded = false }: Props) {
 			action.context as State,
 		);
 		if (current !== generation.current) return;
+		report.current.onPress?.(action.name, action.context as State);
 		if (result instanceof HandlerFailed) {
 			setFailure(result);
 		} else {

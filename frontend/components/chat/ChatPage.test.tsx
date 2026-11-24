@@ -82,14 +82,14 @@ function state() {
 	return JSON.parse(screen.getByTestId("state").textContent ?? "");
 }
 
-function buildRun(app: unknown, reply: string, extra: object = {}) {
-	const build = built("b1", "A counter.", app);
+function buildRun(app: unknown, reply: string, extra: object = {}, id = "b1") {
+	const build = built(id, "A counter.", app);
 	const answer = said("m1", reply);
 	return {
 		before: [...build.events, ...answer.events],
 		commit: {
 			messages: [...build.messages, answer.message],
-			state: { app },
+			state: { app, app_id: id },
 		},
 		...extra,
 	};
@@ -156,7 +156,7 @@ describe("ChatPage", () => {
 		backend.add();
 		backend.runs.push(buildRun(COUNTER, "Here it is."));
 		const edited = { ...COUNTER, data: { count: 5 } };
-		backend.runs.push(buildRun(edited, "It starts at 5."));
+		backend.runs.push(buildRun(edited, "It starts at 5.", {}, "b2"));
 		page();
 		await ready();
 		send("A counter.");
@@ -328,7 +328,7 @@ describe("ChatPage", () => {
 		await waitFor(() => expect(screen.queryByTestId("surface")).toBeNull());
 	});
 
-	test("puts back the earlier app when a later run is undone", async () => {
+	test("puts back the earlier app, with its data, when a later run is undone", async () => {
 		backend.add();
 		backend.runs.push(buildRun(COUNTER, "Here it is."));
 		const build = built("b2", "A greeting.", GREETING);
@@ -344,7 +344,154 @@ describe("ChatPage", () => {
 		fireEvent.click(screen.getByLabelText("Stop"));
 
 		await screen.findByRole("button", { name: "+" });
-		expect(state()).toEqual({ count: 0 });
+		expect(state()).toEqual({ count: 1 });
+	});
+
+	test("sends the app's data and the user's presses to the session", async () => {
+		const session = backend.add();
+		backend.runs.push(buildRun(COUNTER, "Here it is."));
+		page();
+		await ready();
+		send("A counter.");
+		await screen.findByLabelText("Send");
+
+		fireEvent.click(await screen.findByRole("button", { name: "+" }));
+
+		await waitFor(() =>
+			expect(backend.live.get(`${session.id}/b1`)?.data).toEqual({ count: 1 }),
+		);
+		const live = backend.live.get(`${session.id}/b1`);
+		expect(live?.presses.map((p) => p.action)).toEqual(["increment"]);
+	});
+
+	test("opens a session's app with the data the user left it at", async () => {
+		const session = backend.add({ state: { app: COUNTER, app_id: "a1" } });
+		backend.live.set(`${session.id}/a1`, { data: { count: 4 }, presses: [] });
+
+		page();
+
+		await screen.findByRole("button", { name: "+" });
+		expect(state()).toEqual({ count: 4 });
+	});
+
+	test("sends a message only once the app's data is written", async () => {
+		backend.add();
+		backend.runs.push(buildRun(COUNTER, "Here it is."));
+		backend.runs.push({});
+		page();
+		await ready();
+		send("A counter.");
+		await screen.findByLabelText("Send");
+
+		const written = gate();
+		backend.liveGate = written.promise;
+
+		fireEvent.click(await screen.findByRole("button", { name: "+" }));
+		await waitFor(() => expect(state()).toEqual({ count: 1 }));
+		send("What did I do?");
+		await waitFor(() => expect(backend.liveWrites).toHaveLength(1));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(backend.bodies).toHaveLength(1);
+		written.open();
+
+		await waitFor(() => expect(backend.bodies).toHaveLength(2));
+	});
+
+	test("keeps a press made during a turn that is stopped", async () => {
+		const session = backend.add();
+		backend.runs.push(buildRun(COUNTER, "Here it is."));
+		backend.runs.push({ gate: gate().promise });
+		page();
+		await ready();
+		send("A counter.");
+		await screen.findByLabelText("Send");
+		send("Wait.");
+
+		fireEvent.click(await screen.findByRole("button", { name: "+" }));
+		await waitFor(() =>
+			expect(backend.live.get(`${session.id}/b1`)?.presses).toHaveLength(1),
+		);
+		fireEvent.click(screen.getByLabelText("Stop"));
+		await screen.findByLabelText("Send");
+
+		expect(state()).toEqual({ count: 1 });
+		expect(backend.live.get(`${session.id}/b1`)?.data).toEqual({ count: 1 });
+	});
+
+	test("stops a message still waiting for the app's data to be written", async () => {
+		backend.add();
+		backend.runs.push(buildRun(COUNTER, "Here it is."));
+		page();
+		await ready();
+		send("A counter.");
+		await screen.findByLabelText("Send");
+		const written = gate();
+		backend.liveGate = written.promise;
+		fireEvent.click(await screen.findByRole("button", { name: "+" }));
+		await waitFor(() => expect(backend.liveWrites).toHaveLength(1));
+
+		send("What did I do?");
+		fireEvent.click(await screen.findByLabelText("Stop"));
+		written.open();
+
+		await screen.findByLabelText("Send");
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(backend.bodies).toHaveLength(1);
+		expect(box().value).toBe("What did I do?");
+	});
+
+	test("a session read that lands late keeps newer data for the app", async () => {
+		const session = backend.add();
+		backend.runs.push(buildRun(COUNTER, "Here it is."));
+		backend.runs.push({});
+		const build = built("b2", "A greeting.", GREETING);
+		backend.runs.push({ before: build.events, gate: gate().promise });
+		page();
+		await ready();
+		send("A counter.");
+		await screen.findByLabelText("Send");
+		fireEvent.click(await screen.findByRole("button", { name: "+" }));
+		await waitFor(() =>
+			expect(backend.live.get(`${session.id}/b1`)?.data).toEqual({ count: 1 }),
+		);
+		const read = gate();
+		backend.readGates.set(session.id, read.promise);
+		send("Hi.");
+		await waitFor(() => expect(backend.bodies).toHaveLength(2));
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		// Once Markdown loads, "+" renders as an empty list: the first button is the increment.
+		fireEvent.click(
+			within(screen.getByTestId("surface")).getAllByRole("button")[0],
+		);
+		await waitFor(() => expect(state()).toEqual({ count: 2 }));
+		read.open();
+		backend.readGates.delete(session.id);
+		await screen.findByLabelText("Send");
+
+		send("A greeting.");
+		await waitFor(() => expect(state()).toEqual({ name: "", greeting: "" }));
+		fireEvent.click(screen.getByLabelText("Stop"));
+
+		await waitFor(() => expect(state()).toEqual({ count: 2 }));
+	});
+
+	test("keeps the message when the app's data cannot be written", async () => {
+		backend.add();
+		backend.runs.push(buildRun(COUNTER, "Here it is."));
+		page();
+		await ready();
+		send("A counter.");
+		await screen.findByLabelText("Send");
+		backend.failLive = 2;
+
+		fireEvent.click(await screen.findByRole("button", { name: "+" }));
+		await screen.findByText(/could not be saved: the store is away/);
+		send("What did I do?");
+
+		await screen.findByText(/the message was not sent/);
+		expect(backend.liveWrites).toHaveLength(2);
+		expect(backend.bodies).toHaveLength(1);
+		expect(box().value).toBe("What did I do?");
 	});
 
 	test("opens the remembered session, with its app", async () => {
