@@ -5,10 +5,17 @@ from typing import Any
 from a2ui.core.schema.v1_0.agent_to_renderer import AgentToRendererMessage
 from a2ui.inference_formats.express import ExpressCompiler, ExpressCompilerError
 from a2ui.inference_formats.express.prompt_generator import ExpressPromptGenerator
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 from pydantic_ai import ModelRetry
 
-from haiku.love.app import CATALOG, CATALOG_ID, PROTOCOL_VERSION, SURFACE_ID, App
+from haiku.love.app import (
+    CATALOG,
+    CATALOG_ID,
+    PROTOCOL_VERSION,
+    SURFACE_ID,
+    App,
+    Grants,
+)
 
 # A tag counts only on a line of its own, so the same text inside a value does not end a section.
 SURFACE = re.compile(r"^<a2ui>[ \t]*\n(.*?)^</a2ui>[ \t]*$", re.DOTALL | re.MULTILINE)
@@ -17,11 +24,17 @@ HANDLER = re.compile(
     r'^<handler name="([^"]+)">[ \t]*\n(.*?)^</handler>[ \t]*$',
     re.DOTALL | re.MULTILINE,
 )
+GRANTS = re.compile(
+    r"^<grants>[ \t]*\n(.*?)^</grants>[ \t]*$", re.DOTALL | re.MULTILINE
+)
+FILES = re.compile(r"^<files>[ \t]*\n(.*?)^</files>[ \t]*$", re.DOTALL | re.MULTILINE)
+GRANTS_JSON = TypeAdapter(Grants)
+FILES_JSON = TypeAdapter(dict[str, str])
 MESSAGES = TypeAdapter(list[AgentToRendererMessage])
 
 
 def parse_express(text: str) -> App:
-    """An App from a reply with an <a2ui> surface in Express, <data> as JSON and <handler> sections.
+    """An App from a reply with an <a2ui> surface in Express, <data> as JSON, <handler> sections, and optional <grants> and <files> as JSON.
 
     Every problem with the reply raises ModelRetry, so the model hears it.
     """
@@ -33,13 +46,36 @@ def parse_express(text: str) -> App:
         raise ModelRetry(f"the <data> section is not JSON: {error}") from error
     if not isinstance(data, dict):
         raise ModelRetry("the <data> section is not a JSON object")
+    return App(
+        data=data,
+        components=compile_surface(surface),
+        handlers=handlers_of(HANDLER.findall(text)),
+        grants=optional(GRANTS.findall(text), "<grants>", GRANTS_JSON, Grants()),
+        files=optional(FILES.findall(text), "<files>", FILES_JSON, {}),
+    )
+
+
+def handlers_of(sections: list[tuple[str, str]]) -> dict[str, str]:
     handlers: dict[str, str] = {}
-    for name, source in HANDLER.findall(text):
+    for name, source in sections:
         if name in handlers:
             raise ModelRetry(f"two handlers named '{name}'")
         # The newline before the closing tag belongs to the format, not the source.
         handlers[name] = source.removesuffix("\n")
-    return App(data=data, components=compile_surface(surface), handlers=handlers)
+    return handlers
+
+
+def optional[T](found: list[str], tag: str, adapter: TypeAdapter[T], absent: T) -> T:
+    """An optional JSON section, or `absent` when the reply has none."""
+    if not found:
+        return absent
+    try:
+        return adapter.validate_json(only(found, tag))
+    except ValidationError as error:
+        kind = (
+            "not JSON" if error.errors()[0]["type"] == "json_invalid" else "not valid"
+        )
+        raise ModelRetry(f"the {tag} section is {kind}: {error}") from error
 
 
 def only(found: list[str], tag: str) -> str:
@@ -90,12 +126,23 @@ def to_express(components: list[dict[str, Any]]) -> str:
 
 def to_reply(app: dict[str, Any]) -> str:
     """An app as the sections of an Express reply."""
+    grants = Grants.model_validate(app.get("grants", {}))
     sections = [
         f"<a2ui>\n{to_express(app['components'])}\n</a2ui>",
         f"<data>\n{json.dumps(app['data'])}\n</data>",
         *(
             f'<handler name="{name}">\n{source}\n</handler>'
             for name, source in app["handlers"].items()
+        ),
+        *(
+            [f"<grants>\n{grants.model_dump_json()}\n</grants>"]
+            if grants != Grants()
+            else []
+        ),
+        *(
+            [f"<files>\n{json.dumps(app['files'])}\n</files>"]
+            if app.get("files")
+            else []
         ),
     ]
     return "\n".join(sections)

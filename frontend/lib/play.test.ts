@@ -16,7 +16,6 @@ interface SharedApp {
 	app: App;
 	script: Step[];
 	state: Record<string, unknown>;
-	grants?: string[];
 }
 
 const SHARED = ["counter", "todo", "notes", "weather", "summary", "signup"];
@@ -27,7 +26,6 @@ const SIGNUP = shared("signup").app;
 
 interface Case {
 	id: string;
-	grants?: string[];
 	script: Step[];
 	expect: { state: Record<string, unknown> };
 }
@@ -65,8 +63,8 @@ afterAll(async () => {
 
 describe("play parity", () => {
 	test.each(SHARED)("plays %s as the Python runtime does", async (name) => {
-		const { app, script, state, grants = [] } = shared(name);
-		if (grants.length > 0) {
+		const { app, script, state } = shared(name);
+		if (app.grants) {
 			// Host functions are not in the browser runtime.
 			expect(["notes", "weather", "summary"]).toContain(name);
 			return;
@@ -79,7 +77,9 @@ describe("play parity", () => {
 	});
 
 	test.each(
-		CASES.filter((c) => !c.grants?.length).map((c) => [c.id, c] as const),
+		CASES.map((c) => [c.id, c] as const).filter(
+			([id]) => !yaml(`evals/reference/${id}.yaml`).grants,
+		),
 	)("plays the reference app of %s", async (id, c) => {
 		const app = yaml(`evals/reference/${id}.yaml`);
 

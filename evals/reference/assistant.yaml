@@ -51,3 +51,5 @@ handlers:
         reply = complete(conversation)
         messages = messages + [{"role": "assistant", "text": reply}]
         return {**state, "messages": messages, "draft": ""}
+grants:
+  complete: true

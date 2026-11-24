@@ -11,11 +11,20 @@ import { type Monty, MontyError } from "@pydantic/monty/wasm";
 export type State = Record<string, unknown>;
 export type Component = Record<string, unknown>;
 
-/** An app: its initial data model, one A2UI surface, and a Monty handler per action. */
+/** The host functions an app may call: read_file and write_file, fetch from these origins, complete. */
+export interface Grants {
+	files?: boolean;
+	fetch?: string[];
+	complete?: boolean;
+}
+
+/** An app: its initial data model, one A2UI surface, a Monty handler per action, its grants and starting files. */
 export interface App {
 	data: State;
 	components: Component[];
 	handlers: Record<string, string>;
+	grants?: Grants;
+	files?: Record<string, string>;
 }
 
 export const PROTOCOL_VERSION = "1.0";
@@ -24,6 +33,49 @@ export const CATALOG_ID =
 export const SURFACE_ID = "app";
 /** The limits of `LIMITS` in haiku/love/app.py. */
 export const LIMITS = { maxFeedDurationSecs: 2, maxMemory: 64 * 1024 * 1024 };
+/** A lower-case DNS name, an IPv4 address or a bracketed IPv6 one, as browsers write them; `ORIGIN` in app.py. */
+const ORIGIN =
+	/^https?:\/\/([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*|\[[0-9a-f:]+\])(:[1-9][0-9]{0,4})?$/;
+const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+export const MAX_FILE_BYTES = 64 * 1024;
+
+/** A URL's origin, scheme://host[:port] without a default port, or undefined when it has no http or https one. */
+export function origin(url: string): string | undefined {
+	let parsed: URL;
+	try {
+		parsed = new URL(url);
+	} catch {
+		return undefined;
+	}
+	if (
+		!["http:", "https:"].includes(parsed.protocol) ||
+		parsed.username ||
+		parsed.password
+	) {
+		return undefined;
+	}
+	return parsed.origin;
+}
+
+/** Origins that are not origins, file names that are not plain, files over the size limit. */
+function grantErrors(app: App): string[] {
+	const errors = (app.grants?.fetch ?? [])
+		.filter((url) => !ORIGIN.test(url) || origin(url) !== url)
+		.map(
+			(url) =>
+				`grants: '${url}' is not an origin, scheme://host[:port] with http or https and nothing after`,
+		);
+	for (const [name, text] of Object.entries(app.files ?? {})) {
+		if (!FILE_NAME.test(name)) {
+			errors.push(
+				`file '${name}': a file name is letters, digits, '.', '_' and '-', starting with a letter or digit, at most 100 characters`,
+			);
+		} else if (new TextEncoder().encode(text).length > MAX_FILE_BYTES) {
+			errors.push(`file '${name}' is over ${MAX_FILE_BYTES} bytes`);
+		}
+	}
+	return errors;
+}
 
 export function message(
 	kind: string,
@@ -61,7 +113,7 @@ export function actionName(component: Component): string | undefined {
 	return event.name;
 }
 
-/** Why the app cannot run: its shape, A2UI errors, components placed more than once, actions with no handler, handlers that do not load. */
+/** Why the app cannot run: its shape, A2UI errors, components placed more than once, actions with no handler, handlers that do not load, grants and files. */
 export async function validationErrors(
 	pool: Monty,
 	value: unknown,
@@ -95,7 +147,7 @@ export async function validationErrors(
 			errors.push(`handler '${name}': ${describe(error)}`);
 		}
 	}
-	return errors;
+	return [...errors, ...grantErrors(app)];
 }
 
 /** Components referenced by more than one parent, which the renderer draws in each. */
@@ -119,7 +171,8 @@ function placementErrors(components: Component[]): string[] {
 function shapeErrors(app: unknown): string[] {
 	if (!isObject(app)) return ["the app is not an object"];
 	const unknown = Object.keys(app).filter(
-		(key) => !["data", "components", "handlers"].includes(key),
+		(key) =>
+			!["data", "components", "handlers", "grants", "files"].includes(key),
 	);
 	if (unknown.length > 0) return [`the app has an unknown key '${unknown[0]}'`];
 	if (!isObject(app.data)) return ["the app's data is not an object"];
@@ -130,9 +183,34 @@ function shapeErrors(app: unknown): string[] {
 		return ["the app's components are not a list of objects"];
 	}
 	if (!isObject(app.handlers)) return ["the app's handlers are not an object"];
-	return Object.entries(app.handlers)
+	const handlers = Object.entries(app.handlers)
 		.filter(([, source]) => typeof source !== "string")
 		.map(([name]) => `handler '${name}' is not a string`);
+	if (handlers.length > 0) return handlers;
+	const grants = "grants" in app ? app.grants : {};
+	if (!isObject(grants)) return ["the app's grants are not an object"];
+	const extra = Object.keys(grants).find(
+		(key) => !["files", "fetch", "complete"].includes(key),
+	);
+	if (extra !== undefined)
+		return [`the app's grants have an unknown key '${extra}'`];
+	for (const key of ["files", "complete"]) {
+		if (key in grants && typeof grants[key] !== "boolean") {
+			return [`the app's grants.${key} is not true or false`];
+		}
+	}
+	const fetch = "fetch" in grants ? grants.fetch : [];
+	if (
+		!Array.isArray(fetch) ||
+		!fetch.every((origin) => typeof origin === "string")
+	) {
+		return ["the app's grants.fetch is not a list of strings"];
+	}
+	const files = "files" in app ? app.files : {};
+	if (!isObject(files)) return ["the app's files are not an object"];
+	return Object.entries(files)
+		.filter(([, text]) => typeof text !== "string")
+		.map(([name]) => `file '${name}' is not a string`);
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

@@ -33,3 +33,5 @@ handlers:
   summarise: |
     def handle(state, event):
         return {**state, "summary": complete("Summarise this text:\n" + event["text"])}
+grants:
+  complete: true

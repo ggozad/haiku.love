@@ -30,7 +30,7 @@ from evals.build import (
     score,
     select_cases,
 )
-from haiku.love.app import App
+from haiku.love.app import App, Grants
 from haiku.love.builder import builder, edit_description, prompt
 from haiku.love.config import ModelConfig
 from haiku.love.express import to_reply
@@ -335,7 +335,7 @@ def assistant_case(prompts: list[list[str]] | None) -> BuildCase:
             "id": "chat",
             "tier": "complex",
             "description": "d",
-            "grants": ["complete"],
+            "grants": {"complete": True},
             "script": [{"press": "send"}],
             "expect": {"state": {}, "prompts": prompts},
         }
@@ -369,6 +369,62 @@ def test_prompts_given_must_match_in_count_and_content(
     case = assistant_case([["hi"], ["hi", "hello", "how are you"]])
 
     assert score(case, prompted(prompts))["behaves"] is behaves
+
+
+def weather() -> BuildCase:
+    [case] = [c for c in load_cases() if c.id == "weather"]
+    return case
+
+
+async def test_a_refused_host_call_fails_behaves_even_when_caught(pool: AsyncMonty):
+    case = weather()
+    app = reference(case)
+    app["handlers"]["check"] = (
+        "def handle(state, event):\n"
+        "    try:\n"
+        '        fetch("https://other.example/x")\n'
+        "    except PermissionError:\n"
+        "        pass\n"
+        '    return {**state, "report": fetch("https://weather.example/" + event["city"])}\n'
+    )
+
+    result = await outcome(builder(answering(app)), pool, case)
+
+    assert result.refused == [
+        "fetch https://other.example/x: not an origin the app is granted"
+    ]
+    assert score(case, result) == {
+        "ui_valid": True,
+        "logic_runs": True,
+        "behaves": False,
+    }
+
+
+async def test_a_call_to_an_undeclared_function_is_refused(pool: AsyncMonty):
+    case = weather()
+    app = {**reference(case), "grants": {}}
+
+    result = await outcome(builder(answering(app)), pool, case)
+
+    assert result.refused == ["fetch: not granted"]
+    assert score(case, result)["logic_runs"] is False
+
+
+async def test_an_app_declaring_more_than_its_case_fails_behaves(pool: AsyncMonty):
+    case = weather()
+    app = {
+        **reference(case),
+        "grants": {"fetch": ["https://weather.example"], "files": True},
+    }
+
+    result = await outcome(builder(answering(app)), pool, case)
+
+    assert result.refused == []
+    assert score(case, result) == {
+        "ui_valid": True,
+        "logic_runs": True,
+        "behaves": False,
+    }
 
 
 async def test_outcome_records_the_prompts_sent_to_the_model(pool: AsyncMonty):
@@ -446,7 +502,9 @@ async def test_an_edit_case_hands_the_builder_its_start_app_and_request(
     [request] = [
         part.content for part in seen[0][0].parts if isinstance(part, UserPromptPart)
     ]
-    assert request == prompt(edit_description(start, case.description, output), [])
+    assert request == prompt(
+        edit_description(start, case.description, output), Grants()
+    )
 
 
 def test_the_fingerprint_hashes_the_start_apps_content_not_its_name(tmp_path: Path):

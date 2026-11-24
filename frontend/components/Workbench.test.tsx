@@ -91,7 +91,6 @@ describe("Workbench", () => {
 		paste(JSON.stringify(SLOW));
 
 		await screen.findByRole("button", { name: "Slow" });
-		await screen.findByText("The preview has no host functions.");
 	});
 
 	test("reports pasted text that is not JSON", async () => {

@@ -30,8 +30,6 @@ export type Driver = (
 
 interface Props {
 	app: App;
-	/** The app's grants, or null when they are not known. */
-	grants: string[] | null;
 	pool: Monty;
 	/** Fold the data model and Reset under a closed "Data" toggle. */
 	folded?: boolean;
@@ -48,7 +46,6 @@ interface Props {
 /** An app's surface with its handlers on Monty, its data model and its last handler failure. */
 export function Preview({
 	app,
-	grants,
 	pool,
 	folded = false,
 	start,
@@ -174,14 +171,14 @@ export function Preview({
 		setBusy(false);
 	}
 
-	const missing = grants === null ? [] : grants;
+	const { files, fetch = [], complete } = app.grants ?? {};
+	const missing = [
+		...(files ? ["files"] : []),
+		...(fetch.length > 0 ? ["fetch"] : []),
+		...(complete ? ["complete"] : []),
+	];
 	const screen = (
 		<>
-			{grants === null && (
-				<p className="text-sm text-amber-700">
-					The preview has no host functions.
-				</p>
-			)}
 			{missing.length > 0 && (
 				<p className="text-sm text-amber-700">
 					The preview has no host functions: {missing.join(", ")}.

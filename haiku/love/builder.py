@@ -19,7 +19,7 @@ from pydantic_ai.profiles.openai import OpenAIModelProfile
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_monty import AsyncMonty
 
-from haiku.love.app import CATALOG, PROTOCOL_VERSION, App, validation_errors
+from haiku.love.app import CATALOG, PROTOCOL_VERSION, App, Grants, validation_errors
 from haiku.love.config import ModelConfig
 from haiku.love.express import parse_express, to_reply
 from haiku.love.host import HostFunction
@@ -94,11 +94,13 @@ The logic:
 """
 
 INSTRUCTIONS = f"""\
-You build small apps. An app has three parts:
+You build small apps. An app has these parts:
 
 - `data`: the app's initial data model, a JSON object.
 - `components`: the app's interface, one A2UI {PROTOCOL_VERSION} surface as a flat list of components in the catalog below. One component has the id "root", and every other component is reached from it through "child" or "children".
 - `handlers`: the app's logic, one Python program per action.
+- `grants`, only when the handlers call host functions: the ones they call, e.g. {{"files": true, "fetch": ["https://api.example.com"], "complete": true}}.
+- `files`, only when the app starts with files: each file's name and its text.
 
 The interface:
 - Show values from the data model by binding to them, e.g. {{"@path": "/title"}}. Never copy values into the components.
@@ -128,6 +130,12 @@ the initial data model, a JSON object
 <handler name="...">
 the Python for one action; one section per action the interface sends
 </handler>
+<grants>
+only when the handlers call host functions: the ones they call, as JSON, e.g. {{"files": true, "fetch": ["https://api.example.com"], "complete": true}}
+</grants>
+<files>
+only when the app starts with files: each file's name and its text, as a JSON object
+</files>
 
 The interface:
 - Show values from the data model by binding to them, e.g. $/title. Never copy values into the components.
@@ -196,15 +204,23 @@ def builder(
     return agent
 
 
-def prompt(description: str, grants: list[HostFunction]) -> str:
-    """The builder's request: the app's description and the host functions it may call."""
-    functions = (
-        "Host functions the handlers may call:\n"
-        + "\n".join(f"- {SIGNATURES[name]}" for name in grants)
-        if grants
-        else "No host functions are available."
-    )
-    return f"{description}\n\n{functions}"
+def prompt(description: str, grants: Grants) -> str:
+    """The builder's request: the app's description and the host functions it may be granted."""
+    offered = []
+    if grants.files:
+        offered.append(
+            f'- {SIGNATURES["read_file"]}, and {SIGNATURES["write_file"]}. Declare "files": true.'
+        )
+    if grants.fetch:
+        offered.append(
+            f'- {SIGNATURES["fetch"]}, for a GET from {", ".join(grants.fetch)}. Declare "fetch" with the origins it fetches from.'
+        )
+    if grants.complete:
+        offered.append(f'- {SIGNATURES["complete"]}. Declare "complete": true.')
+    if not offered:
+        return f"{description}\n\nNo host functions are available, so the app has no grants."
+    lines = "\n".join(offered)
+    return f"{description}\n\nHost functions the app may use, each declared in its grants:\n{lines}\nDeclare only what the handlers call."
 
 
 def edit_description(
@@ -236,7 +252,7 @@ async def build(
     agent: Agent[AsyncMonty, App],
     pool: AsyncMonty,
     description: str,
-    grants: list[HostFunction],
+    grants: Grants,
 ) -> App:
     result = await agent.run(prompt(description, grants), deps=pool)
     return result.output

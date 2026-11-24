@@ -14,7 +14,6 @@ const Preview = dynamic(() => import("./Preview").then((m) => m.Preview), {
 interface Opened {
 	key: number;
 	app: App;
-	grants: string[] | null;
 	/** Who the app is to its session, and the data it starts from. */
 	live?: Live;
 }
@@ -28,12 +27,7 @@ export interface Opening {
 	errors: string[];
 	opened: Opened | undefined;
 	/** Validates the app and opens it, unless a later open or refusal came first. */
-	open(
-		pool: Monty,
-		app: unknown,
-		grants: string[] | null,
-		live?: Live,
-	): Promise<void>;
+	open(pool: Monty, app: unknown, live?: Live): Promise<void>;
 	/** Shows the errors in place of any app. */
 	refuse(errors: string[]): void;
 	/** Removes the app and its errors, and drops any open still validating. */
@@ -53,12 +47,7 @@ export function useOpening(): Opening {
 		[],
 	);
 
-	async function open(
-		pool: Monty,
-		app: unknown,
-		grants: string[] | null,
-		live?: Live,
-	) {
+	async function open(pool: Monty, app: unknown, live?: Live) {
 		const key = ++opens.current;
 		let found: string[];
 		try {
@@ -68,9 +57,7 @@ export function useOpening(): Opening {
 		}
 		if (key !== opens.current) return;
 		setErrors(found);
-		setOpened(
-			found.length > 0 ? undefined : { key, app: app as App, grants, live },
-		);
+		setOpened(found.length > 0 ? undefined : { key, app: app as App, live });
 	}
 
 	function refuse(errors: string[]) {
@@ -116,7 +103,6 @@ export function AppPane({
 				<Preview
 					key={opening.opened.key}
 					app={opening.opened.app}
-					grants={opening.opened.grants}
 					pool={pool}
 					folded={folded}
 					start={live?.data}

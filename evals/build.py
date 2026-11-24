@@ -37,7 +37,7 @@ from pydantic_evals import Case, Dataset
 from pydantic_evals.evaluators import Evaluator, EvaluatorContext
 from pydantic_monty import AsyncMonty
 
-from haiku.love.app import App
+from haiku.love.app import App, Grants, beyond
 from haiku.love.builder import (
     build,
     builder,
@@ -46,7 +46,7 @@ from haiku.love.builder import (
     retry_text,
 )
 from haiku.love.config import ModelConfig, load_config
-from haiku.love.host import Fixture, Host, HostFunction
+from haiku.love.host import Fixture, Host
 from haiku.love.interaction import Played, Step, play
 from haiku.love.telemetry import configure_logfire
 
@@ -75,7 +75,8 @@ class BuildCase(BaseModel):
     # An edit case names a reference app to start from; its description is the change.
     start: str | None = None
     description: str
-    grants: list[HostFunction] = []
+    # The most the app may declare.
+    grants: Grants = Grants()
     fixture: Fixture = Fixture()
     script: list[Step]
     expect: Expect
@@ -111,6 +112,7 @@ class Outcome(BaseModel):
     played: Played | None = None
     files: dict[str, str] = {}
     prompts: list[str] = []
+    refused: list[str] = []
     requests: int = 0
     retries: int = 0
     retry_errors: list[str] = []
@@ -145,7 +147,6 @@ async def outcome(
 ) -> Outcome:
     """Build the case's app, or change its start app, and play its script. Never raises."""
     started = time.monotonic()
-    host = Host(case.fixture, case.grants)
     result = Outcome()
     start = case.start_app()
     description = (
@@ -175,9 +176,11 @@ async def outcome(
     result.input_tokens = sum(r.usage.input_tokens for r in responses)
     result.output_tokens = sum(r.usage.output_tokens for r in responses)
     if result.app is not None:
+        host = Host(case.fixture, result.app)
         result.played = await play(pool, result.app, case.script, host)
         result.files = host.files
         result.prompts = host.prompts
+        result.refused = host.refused
     result.duration = time.monotonic() - started
     return result
 
@@ -235,6 +238,9 @@ def score(case: BuildCase, result: Outcome) -> dict[str, bool]:
         and all(holds(result.played.state, p, v) for p, v in case.expect.state.items())
         and all(result.files.get(p) == v for p, v in case.expect.files.items())
         and prompted(case.expect.prompts, result.prompts)
+        and not result.refused
+        and result.app is not None
+        and not beyond(result.app.grants, case.grants)
     )
     return {"ui_valid": ui_valid, "logic_runs": logic_runs, "behaves": behaves}
 

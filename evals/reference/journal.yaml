@@ -28,3 +28,5 @@ handlers:
     def handle(state, event):
         write_file("journal.txt", read_file("journal.txt") + event["entry"] + "\n")
         return {**state, "entry": ""}
+grants:
+  files: true

@@ -35,3 +35,6 @@ handlers:
         import json
         rate = json.loads(fetch("https://rates.example/eur-usd"))["rate"]
         return {**state, "dollars": round(float(event["euros"]) * rate, 2)}
+grants:
+  fetch:
+  - https://rates.example

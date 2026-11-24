@@ -72,3 +72,6 @@ handlers:
   book: |
     def handle(state, event):
         return {**state, "booking": {"date": event["date"], "size": event["size"]}}
+grants:
+  fetch:
+  - https://booking.example

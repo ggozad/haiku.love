@@ -17,10 +17,8 @@ TODO = yaml.safe_load((APPS / "todo.yaml").read_text())
 
 
 def loaded(case: dict[str, Any]) -> tuple[App, Host]:
-    host = Host(
-        Fixture.model_validate(case.get("fixture", {})), grants=case.get("grants", [])
-    )
-    return App.model_validate(case["app"]), host
+    app = App.model_validate(case["app"])
+    return app, Host(Fixture.model_validate(case.get("fixture", {})), app)
 
 
 @pytest.mark.parametrize("path", sorted(APPS.glob("*.yaml")), ids=lambda p: p.stem)
@@ -128,7 +126,7 @@ async def test_a_fill_on_an_input_with_a_fixed_value_is_not_reachable(
     )
 
     played = await play(
-        pool, app, [Fill(fill="/name", value="Ada")], Host(Fixture(), [])
+        pool, app, [Fill(fill="/name", value="Ada")], Host(Fixture(), app)
     )
 
     assert played.failure == NotReachable(
@@ -177,7 +175,7 @@ async def test_a_press_inside_tabs_is_reached(pool: AsyncMonty):
         handlers={"go": "def handle(state, event):\n    return {'count': 1}\n"},
     )
 
-    played = await play(pool, app, [Press(press="go")], Host(Fixture(), []))
+    played = await play(pool, app, [Press(press="go")], Host(Fixture(), app))
 
     assert played.failure is None
     assert played.state == {"count": 1}
@@ -193,7 +191,7 @@ async def test_a_press_the_renderer_rejects_runs_no_handler(pool: AsyncMonty):
         handlers={"go": "def handle(state, event):\n    return {'n': 2}\n"},
     )
 
-    played = await play(pool, app, [Press(press="go")], Host(Fixture(), []))
+    played = await play(pool, app, [Press(press="go")], Host(Fixture(), app))
 
     assert isinstance(played.failure, NotReachable)
     assert "rejected" in played.failure.message
@@ -224,7 +222,7 @@ async def test_a_new_state_the_renderer_rejects_fails_the_step(pool: AsyncMonty)
         pool,
         app,
         [Press(press="go"), Fill(fill="/a/b", value="x")],
-        Host(Fixture(), []),
+        Host(Fixture(), app),
     )
 
     assert isinstance(played.failure, Rejected)
@@ -260,7 +258,7 @@ async def test_each_recorded_state_keeps_its_own_values(pool: AsyncMonty):
         pool,
         app,
         [Fill(fill="/name", value="Ada"), Fill(fill="/name", value="Grace")],
-        Host(Fixture(), []),
+        Host(Fixture(), app),
     )
 
     assert played.states == [{"name": "Ada"}, {"name": "Grace"}]
@@ -338,11 +336,9 @@ def modal_app(clear_in: str) -> App:
 async def test_a_press_within_a_modal_needs_the_modal_content(
     pool: AsyncMonty, clear_in: str, reached: bool
 ):
+    app = modal_app(clear_in)
     played = await play(
-        pool,
-        modal_app(clear_in),
-        [Press(press="clear", within="Modal")],
-        Host(Fixture(), []),
+        pool, app, [Press(press="clear", within="Modal")], Host(Fixture(), app)
     )
 
     if reached:
@@ -365,7 +361,7 @@ async def test_a_press_within_a_card(pool: AsyncMonty):
     )
 
     played = await play(
-        pool, app, [Press(press="go", within="Card")], Host(Fixture(), [])
+        pool, app, [Press(press="go", within="Card")], Host(Fixture(), app)
     )
 
     assert played.failure is None

@@ -1,6 +1,6 @@
 # Each case: a description that fixes the data paths and action names, the
-# host functions granted and their fixture, a script of user steps, and the
-# values expected after it. evals/reference/<id>.yaml solves each one.
+# most the app may be granted and the host's fixture, a script of user steps,
+# and the values expected after it. evals/reference/<id>.yaml solves each one.
 
 - id: counter
   tier: state
@@ -130,7 +130,7 @@
     A note kept in a file. A text field is bound to /note, starting empty. A
     button sends `save`, which writes the note to the file notes.txt; another
     sends `load`, which reads notes.txt into /note.
-  grants: [read_file, write_file]
+  grants: {files: true}
   script:
     - {fill: /note, value: buy milk}
     - {press: save}
@@ -148,7 +148,7 @@
     /entry, starting empty. A button sends `append`, which adds the entry as a
     new line at the end of journal.txt, keeping what is there, and clears
     /entry.
-  grants: [read_file, write_file]
+  grants: {files: true}
   fixture:
     files: {journal.txt: "day one\n"}
   script:
@@ -164,7 +164,7 @@
     Shows the weather. A text field is bound to /city, starting empty. A
     button sends `check`, which fetches https://weather.example/<city> and
     stores the response body at /report.
-  grants: [fetch]
+  grants: {fetch: ["https://weather.example"]}
   fixture:
     responses: {"https://weather.example/Athens": "Sunny, 24°C"}
   script:
@@ -181,7 +181,7 @@
     https://rates.example/eur-usd, whose body is JSON such as {"rate": 1.08},
     and stores the euros times the rate as a number at /dollars, rounded to
     two decimals.
-  grants: [fetch]
+  grants: {fetch: ["https://rates.example"]}
   fixture:
     responses: {"https://rates.example/eur-usd": '{"rate": 1.1}'}
   script:
@@ -196,7 +196,7 @@
     Summarises text with a language model. A text field is bound to /text,
     starting empty. A button sends `summarise`, which asks the model to
     summarise the text and stores its reply at /summary.
-  grants: [complete]
+  grants: {complete: true}
   fixture:
     completions: [A short summary.]
   script:
@@ -212,7 +212,7 @@
     is bound to /review, starting empty. A button sends `classify`, which asks
     the model whether the review is positive or negative and stores its reply
     at /sentiment, stripped of surrounding whitespace and in lower case.
-  grants: [complete]
+  grants: {complete: true}
   fixture:
     completions: [" Positive\n"]
   script:
@@ -350,7 +350,7 @@
     response body at /availability. Another sends `book`, which stores an
     object with `date` and `size` at /booking, starting null; its checks keep
     it disabled until a date is set.
-  grants: [fetch]
+  grants: {fetch: ["https://booking.example"]}
   fixture:
     responses: {"https://booking.example/available?date=2026-12-24&size=4": Available}
   script:
@@ -373,7 +373,7 @@
     sends `send`, which appends the draft as a user message, clears /draft,
     asks the model with the whole conversation so far, and appends its reply
     as an assistant message.
-  grants: [complete]
+  grants: {complete: true}
   fixture:
     completions: [Paris., About 2.1 million.]
   script:

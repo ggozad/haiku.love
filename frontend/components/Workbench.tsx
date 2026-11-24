@@ -27,7 +27,7 @@ export function Workbench({ apps }: { apps: Listed[] }) {
 			opening.refuse([`The text is not JSON: ${(error as Error).message}`]);
 			return;
 		}
-		opening.open(sandbox, app, null);
+		opening.open(sandbox, app);
 	}
 
 	return (
@@ -44,9 +44,7 @@ export function Workbench({ apps }: { apps: Listed[] }) {
 										<button
 											type="button"
 											className="hover:underline"
-											onClick={() =>
-												opening.open(sandbox, listed.app, listed.grants)
-											}
+											onClick={() => opening.open(sandbox, listed.app)}
 										>
 											{listed.name}
 										</button>

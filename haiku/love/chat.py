@@ -22,7 +22,7 @@ from pydantic_ai.models import Model
 from pydantic_ai.toolsets import FunctionToolset
 from pydantic_monty import AsyncMonty
 
-from haiku.love.app import CATALOG, App, action_names
+from haiku.love.app import CATALOG, App, Grants, action_names, beyond
 from haiku.love.builder import build, edit_description, rejection
 from haiku.love.interaction import Step
 
@@ -113,8 +113,10 @@ class ChatDeps:
     live: dict[str, Any] = field(default_factory=lambda: {"data": None, "presses": []})
     session_id: str = ""
     commands: Commands = field(default_factory=Commands)
-    # How long use_app waits for the user's browser, in seconds.
-    timeout: float = 30.0
+    # How long the user's browser has for use_app's steps, in seconds.
+    timeout: float = 120.0
+    # How much longer use_app waits for the answer, while a step in flight finishes.
+    grace: float = 95.0
 
 
 def shown(value: Any) -> str:
@@ -176,13 +178,29 @@ def prefix(component: dict[str, Any], path: str) -> str:
     )
 
 
+def reach(grants: Grants) -> str:
+    """What an app's grants let it reach, as a sentence, or nothing."""
+    parts = (["its files"] if grants.files else []) + (
+        [f"fetch from {', '.join(grants.fetch)}"] if grants.fetch else []
+    )
+    if grants.complete:
+        parts.append("ask a language model")
+    if not parts:
+        return ""
+    listed = (
+        parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])}, and {parts[-1]}"
+    )
+    return f"\nIt may use {listed}."
+
+
 def on_screen(ctx: RunContext[ChatDeps]) -> str:
     app = ctx.deps.state.get("app")
     if app is None:
         return "There is no app yet."
     live = ctx.deps.live
     data = app["data"] if live["data"] is None else live["data"]
-    text = f"The app on screen:\n{outline(app)}\nIts data now: {json.dumps(data)}."
+    grants = Grants.model_validate(app.get("grants", {}))
+    text = f"The app on screen:\n{outline(app)}{reach(grants)}\nIts data now: {json.dumps(data)}."
     if live["presses"]:
         pressed = ", ".join(
             f"{p['action']} {json.dumps(p['context'])}" for p in live["presses"]
@@ -207,11 +225,16 @@ async def change_app(
         else edit_description(app, request, ctx.deps.output)
     )
     try:
-        built = await build(ctx.deps.builder, ctx.deps.pool, description, [])
+        built = await build(ctx.deps.builder, ctx.deps.pool, description, Grants())
     except UnexpectedModelBehavior as error:
         return f"The change failed: {rejection(error)}"
-    if built.model_dump() != app:
-        ctx.deps.state["app"] = built.model_dump()
+    extra = beyond(built.grants, Grants())
+    if extra:
+        return f"The change failed: the app declares host functions it may not have: {', '.join(extra)}."
+    # An app keeps only what it sets, so one without grants or files stores none.
+    stored = built.model_dump(exclude_defaults=True)
+    if stored != app:
+        ctx.deps.state["app"] = stored
         ctx.deps.state["app_id"] = uuid.uuid4().hex
         ctx.deps.live = {"data": None, "presses": []}
     return ToolReturn(
@@ -241,7 +264,7 @@ async def use_app(ctx: RunContext[ChatDeps], steps: list[Step]) -> str:
                 deadline=time.time() + deps.timeout,
             )
         )
-        answer = await asyncio.wait_for(answered, deps.timeout)
+        answer = await asyncio.wait_for(answered, deps.timeout + deps.grace)
     except TimeoutError:
         return "The app on the user's screen did not answer."
     finally:

@@ -1,6 +1,8 @@
+import ipaddress
 import re
 from collections.abc import Iterator
 from typing import Any
+from urllib.parse import urlsplit
 
 from a2ui.core.basic_catalog import BasicCatalog
 from a2ui.core.processing.message_processor import (
@@ -16,16 +18,100 @@ CATALOG = BasicCatalog(PROTOCOL_VERSION)
 CATALOG_ID = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
 SURFACE_ID = "app"
 LIMITS = ResourceLimits(max_feed_duration_secs=2.0, max_memory=64 * 1024 * 1024)
+# A lower-case DNS name, an IPv4 address or a bracketed IPv6 one, as browsers write them.
+ORIGIN = re.compile(
+    r"https?://(?P<host>[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*|\[[0-9a-f:]+\])(:[1-9][0-9]{0,4})?"
+)
+NUMERIC_LABEL = re.compile(r"[0-9]+|0x[0-9a-f]*")
+FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+MAX_FILE_BYTES = 64 * 1024
+
+
+class Grants(BaseModel):
+    """The host functions an app may call: read_file and write_file, fetch from these origins, complete."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    files: bool = False
+    fetch: list[str] = []
+    complete: bool = False
 
 
 class App(BaseModel):
-    """An app: its initial data model, one A2UI surface, and a Monty handler per action."""
+    """An app: its initial data model, one A2UI surface, a Monty handler per action, its grants and starting files."""
 
     model_config = ConfigDict(extra="forbid")
 
     data: dict[str, Any]
     components: list[dict[str, Any]]
     handlers: dict[str, str]
+    grants: Grants = Grants()
+    files: dict[str, str] = {}
+
+
+def origin(url: str) -> str | None:
+    """A URL's origin, scheme://host[:port] without a default port, or None when it has no http or https one."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    host = parts.hostname
+    if (
+        parts.scheme not in ("http", "https")
+        or not host
+        or not host.isascii()
+        or parts.username is not None
+    ):
+        return None
+    if ":" in host:
+        host = f"[{host}]"
+    default = {"http": 80, "https": 443}[parts.scheme]
+    return f"{parts.scheme}://{host}" + ("" if port in (None, default) else f":{port}")
+
+
+def is_origin(text: str) -> bool:
+    """Whether the text is an origin written as a browser writes it, scheme://host[:port]."""
+    written = ORIGIN.fullmatch(text)
+    if written is None or origin(text) != text:
+        return False
+    host = written["host"]
+    try:
+        if host.startswith("["):
+            return ipaddress.IPv6Address(host[1:-1]).compressed == host[1:-1]
+        # A browser reads a host whose last label is a number as an IPv4 address.
+        if NUMERIC_LABEL.fullmatch(host.rsplit(".", 1)[-1]):
+            return str(ipaddress.IPv4Address(host)) == host
+    except ValueError:
+        return False
+    return True
+
+
+def beyond(grants: Grants, allowed: Grants) -> list[str]:
+    """What `grants` ask for that `allowed` does not give."""
+    extra = [
+        name
+        for name in ("files", "complete")
+        if getattr(grants, name) and not getattr(allowed, name)
+    ]
+    return extra + [f"fetch from {o}" for o in grants.fetch if o not in allowed.fetch]
+
+
+def grant_errors(app: App) -> list[str]:
+    """Origins that are not origins, file names that are not plain, files over the size limit."""
+    errors = [
+        f"grants: '{url}' is not an origin, scheme://host[:port] with http or https and nothing after"
+        for url in app.grants.fetch
+        if not is_origin(url)
+    ]
+    for name, text in app.files.items():
+        if not FILE_NAME.fullmatch(name):
+            errors.append(
+                f"file '{name}': a file name is letters, digits, '.', '_' and '-', starting with a letter or digit, at most 100 characters"
+            )
+        elif len(text.encode()) > MAX_FILE_BYTES:
+            errors.append(f"file '{name}' is over {MAX_FILE_BYTES} bytes")
+    return errors
 
 
 def message(kind: str, **body: Any) -> dict[str, Any]:
@@ -74,7 +160,7 @@ def placement_errors(components: list[dict[str, Any]]) -> list[str]:
 
 
 async def validation_errors(pool: AsyncMonty, app: App) -> list[str]:
-    """Why the app cannot run: A2UI errors, components placed more than once, actions with no handler, handlers that do not load."""
+    """Why the app cannot run: A2UI errors, components placed more than once, actions with no handler, handlers that do not load, grants and files."""
     by_id = {c["id"]: c for c in app.components if isinstance(c.get("id"), str)}
     errors = [
         f"A2UI: {line}"
@@ -95,7 +181,7 @@ async def validation_errors(pool: AsyncMonty, app: App) -> list[str]:
                 await session.feed_run("handle")
         except MontyError as error:
             errors.append(f"handler '{name}': {describe(error)}")
-    return errors
+    return errors + grant_errors(app)
 
 
 # Each failing component's lines start with its type, the first also with "Validation failed for component".

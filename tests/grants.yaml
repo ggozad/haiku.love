@@ -1,0 +1,68 @@
+# Origins, file names and grant shapes that an App takes or refuses.
+# tests/test_app.py and frontend/lib/app.test.ts both check every entry.
+origins:
+  valid:
+    - https://weather.example
+    - http://localhost:8080
+    - http://127.0.0.1
+    - http://[::1]:3000
+    - http://10.0.0.1
+    - http://[2001:db8::1]
+  invalid:
+    - https://weather.example/
+    - https://weather.example/today
+    - https://weather.example?city=Athens
+    - https://weather.example#top
+    - https://weather.example:443
+    - http://weather.example:80
+    - HTTPS://weather.example
+    - https://Weather.example
+    - https://user@weather.example
+    - ftp://weather.example
+    - weather.example
+    - https://
+    - https://bücher.example
+    - https://bad host
+    - http://127.1
+    - http://01.2.3.4
+    - http://256.1.1.1
+    - http://foo.123
+    - http://foo.0x1
+    - http://[0:0::1]
+    - http://[::ffff:127.0.0.1]
+    - http://[:::]
+    - https://api.example.
+    - http://api_internal
+    - http://localhost:0
+    - http://localhost:65536
+files:
+  valid:
+    - notes.txt
+    - journal
+    - data_2026-11.csv
+    - 1.md
+  invalid:
+    - ""
+    - .hidden
+    - dir/notes.txt
+    - ../notes.txt
+    - notes txt
+    - -notes.txt
+# Grant and file values whose shape is wrong.
+shapes:
+  grants:
+    - null
+    - []
+    - {network: true}
+    - {"": true}
+    - {files: "false"}
+    - {files: 1}
+    - {complete: null}
+    - {fetch: null}
+    - {fetch: [1]}
+    - {fetch: "https://a.example"}
+  files:
+    - null
+    - []
+    - {a.txt: 1}
+    - {a.txt: null}

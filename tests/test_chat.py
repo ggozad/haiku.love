@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterable, Callable
 from pathlib import Path
 from typing import Any, Literal
@@ -16,9 +17,10 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.test import TestModel
 from pydantic_monty import AsyncMonty
 
-from haiku.love.app import CATALOG
+from haiku.love.app import CATALOG, Grants
 from haiku.love.builder import EXAMPLE, builder, edit_description, prompt, rejection
 from haiku.love.chat import (
     INSTRUCTIONS,
@@ -113,7 +115,7 @@ async def test_the_first_change_builds_from_the_request_alone(
 
     assert reply == "Here is your todo list."
     assert deps.state["app"] == EXAMPLE
-    assert user_prompts(built[0]) == [prompt("A todo list.", [])]
+    assert user_prompts(built[0]) == [prompt("A todo list.", Grants())]
     assert tool_returns(said[1]) == ["The app is on screen."]
 
 
@@ -137,7 +139,7 @@ async def test_a_later_change_hands_the_builder_the_current_app(
 
     assert deps.state["app"] == EXAMPLE
     assert user_prompts(built[0]) == [
-        prompt(edit_description(COUNTER, "Make it a todo list.", "tool"), [])
+        prompt(edit_description(COUNTER, "Make it a todo list.", "tool"), Grants())
     ]
 
 
@@ -150,7 +152,7 @@ async def test_starting_over_builds_from_the_request_alone(
     _, deps = await chat(pool, talk, build, state={"app": COUNTER})
 
     assert deps.state["app"] == EXAMPLE
-    assert user_prompts(built[0]) == [prompt("A todo list.", [])]
+    assert user_prompts(built[0]) == [prompt("A todo list.", Grants())]
 
 
 async def test_a_failed_change_keeps_the_app(
@@ -176,7 +178,7 @@ async def test_a_second_change_in_one_response_sees_the_first(
     _, deps = await chat(pool, talk, build)
 
     assert user_prompts(built[1]) == [
-        prompt(edit_description(EXAMPLE, "A counter.", "tool"), [])
+        prompt(edit_description(EXAMPLE, "A counter.", "tool"), Grants())
     ]
     assert deps.state["app"] == COUNTER
 
@@ -204,6 +206,48 @@ async def test_the_instructions_name_the_app_on_screen(
         f"The app on screen:\n{outline(EXAMPLE)}\n"
         'Its data now: {"draft": "", "items": []}.'
     ) in after
+
+
+async def test_the_instructions_say_what_the_app_on_screen_may_reach(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, said = chat_replying("I see.")
+    build, _ = builder_replying("tool")
+    grants = {"files": True, "fetch": ["https://a.example"], "complete": True}
+
+    await chat(pool, talk, build, state={"app": {**EXAMPLE, "grants": grants}})
+
+    [seen] = instructions(said)
+    assert seen is not None
+    assert (
+        "It may use its files, fetch from https://a.example, and ask a language model."
+    ) in seen
+
+
+async def test_the_instructions_say_nothing_of_grants_for_an_app_without_any(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, said = chat_replying("I see.")
+    build, _ = builder_replying("tool")
+
+    await chat(pool, talk, build, state={"app": {**EXAMPLE, "grants": {}}})
+
+    [seen] = instructions(said)
+    assert seen is not None and "It may use" not in seen
+
+
+async def test_a_change_to_an_app_declaring_grants_fails_and_keeps_the_app(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, said = chat_replying(["Save it to a file."], "That failed.")
+    build, _ = builder_replying("tool", {**COUNTER, "grants": {"files": True}})
+
+    _, deps = await chat(pool, talk, build, state={"app": COUNTER, "app_id": "a1"})
+
+    assert tool_returns(said[1]) == [
+        "The change failed: the app declares host functions it may not have: files."
+    ]
+    assert deps.state == {"app": COUNTER, "app_id": "a1"}
 
 
 async def test_the_instructions_show_the_live_data_and_the_users_presses(
@@ -270,15 +314,18 @@ ADD_MILK = [{"fill": "/draft", "value": "milk"}, {"press": "add"}]
 class Browser(Commands):
     """Commands answered by a stand-in for the user's browser, as soon as they wait."""
 
-    def __init__(self, answer: dict[str, Any] | None) -> None:
+    def __init__(self, answer: dict[str, Any] | None, after: float = 0.0) -> None:
         super().__init__()
         self.reply = answer
+        self.after = after
 
     def expect(self, session: str, command: str) -> "asyncio.Future[Answer]":
         waiting = super().expect(session, command)
         if self.reply is not None:
             reply = Answer.model_validate(self.reply)
-            asyncio.get_running_loop().call_soon(self.answer, session, command, reply)
+            asyncio.get_running_loop().call_later(
+                self.after, self.answer, session, command, reply
+            )
         return waiting
 
 
@@ -289,6 +336,7 @@ async def use(
     browser: Commands,
     state: dict[str, Any] | None = None,
     timeout: float = 5.0,
+    grace: float = 0.0,
 ) -> tuple[ChatDeps, list[AppStepsEvent]]:
     deps = ChatDeps(
         pool=pool,
@@ -297,6 +345,7 @@ async def use(
         session_id="s1",
         commands=browser,
         timeout=timeout,
+        grace=grace,
     )
     sent: list[AppStepsEvent] = []
 
@@ -326,7 +375,7 @@ async def test_using_the_app_sends_the_steps_to_the_browser_and_returns_its_answ
 
     [event] = sent
     assert (event.app_id, event.steps) == ("a1", ADD_MILK)
-    assert event.deadline > 0
+    assert 4 < event.deadline - time.time() <= 5
     assert tool_returns(said[1]) == [
         'The app started with: {"draft": "", "items": []}\n'
         'After step 1: {"draft": "milk", "items": []}\n'
@@ -381,6 +430,44 @@ async def test_using_the_app_gives_up_when_the_browser_does_not_answer(
     assert tool_returns(said[1]) == ["The app on the user's screen did not answer."]
     [event] = sent
     assert not browser.answer("s1", event.command, Answer(start={}, states=[]))
+
+
+async def test_an_answer_after_the_deadline_is_taken_within_the_grace(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, said = chat_replying([("use", ADD_MILK)], "Ran out of time.")
+    build, _ = builder_replying("tool")
+    browser = Browser(
+        {
+            "start": {"draft": "", "items": []},
+            "states": [],
+            "failure": "ran out of time",
+        },
+        after=0.05,
+    )
+
+    await use(
+        pool,
+        talk,
+        build,
+        browser,
+        {"app": EXAMPLE, "app_id": "a1"},
+        timeout=0.01,
+        grace=5.0,
+    )
+
+    assert tool_returns(said[1]) == [
+        'The app started with: {"draft": "", "items": []}\n'
+        "Step 1 failed: ran out of time"
+    ]
+
+
+def test_use_app_gives_the_browser_two_minutes_and_waits_95_seconds_more(
+    pool: AsyncMonty,
+) -> None:
+    deps = ChatDeps(pool=pool, builder=builder(TestModel()))
+
+    assert (deps.timeout, deps.grace) == (120.0, 95.0)
 
 
 async def test_using_the_app_with_none_on_screen_says_so(
@@ -509,8 +596,8 @@ async def test_changes_in_one_response_run_in_order(
     _, deps = await chat(pool, talk, FunctionModel(respond))
 
     assert started == [
-        prompt("A counter.", []),
-        prompt(edit_description(COUNTER, "A todo list.", "tool"), []),
+        prompt("A counter.", Grants()),
+        prompt(edit_description(COUNTER, "A todo list.", "tool"), Grants()),
     ]
     assert deps.state["app"] == EXAMPLE
 

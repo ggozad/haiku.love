@@ -13,7 +13,7 @@ app:
     summarise: |
       def handle(state, event):
           return {**state, "summary": complete("Summarise: " + event["text"])}
-grants: [complete]
+  grants: {complete: true}
 fixture:
   completions: [A short summary.]
 script:

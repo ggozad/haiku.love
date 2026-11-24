@@ -14,7 +14,7 @@ app:
       def handle(state, event):
           report = fetch("https://weather.example/" + event["city"])
           return {**state, "report": report}
-grants: [fetch]
+  grants: {fetch: ["https://weather.example"]}
 fixture:
   responses: {"https://weather.example/Athens": "Sunny, 24°C"}
 script:

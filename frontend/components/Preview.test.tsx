@@ -65,7 +65,7 @@ async function press() {
 
 describe("Preview", () => {
 	test("runs a pressed button's handler and shows the new state", async () => {
-		render(<Preview app={INCREMENT} grants={[]} pool={pool} />);
+		render(<Preview app={INCREMENT} pool={pool} />);
 
 		await press();
 
@@ -73,7 +73,7 @@ describe("Preview", () => {
 	});
 
 	test("shows what the user types in the state", async () => {
-		render(<Preview app={INCREMENT} grants={[]} pool={pool} />);
+		render(<Preview app={INCREMENT} pool={pool} />);
 
 		fireEvent.input(await screen.findByRole("textbox"), {
 			target: { value: "Ada" },
@@ -84,7 +84,7 @@ describe("Preview", () => {
 
 	test("shows a handler's failure and keeps the state", async () => {
 		const app = counter("def handle(state, event):\n    return 1 / 0\n");
-		render(<Preview app={app} grants={[]} pool={pool} />);
+		render(<Preview app={app} pool={pool} />);
 
 		await press();
 
@@ -98,7 +98,6 @@ describe("Preview", () => {
 		render(
 			<Preview
 				app={app}
-				grants={[]}
 				pool={pool}
 				onPress={(action) => pressed.push(action)}
 			/>,
@@ -111,7 +110,7 @@ describe("Preview", () => {
 	});
 
 	test("makes the surface inert while a handler runs", async () => {
-		render(<Preview app={SLOW_INCREMENT} grants={[]} pool={pool} />);
+		render(<Preview app={SLOW_INCREMENT} pool={pool} />);
 		const surface = screen.getByTestId("surface");
 
 		await press();
@@ -125,7 +124,7 @@ describe("Preview", () => {
 		const app = counter(
 			`${SLOW}def handle(state, event):\n    time.sleep(0.4)\n    return 1 / 0\n`,
 		);
-		render(<Preview app={app} grants={[]} pool={pool} />);
+		render(<Preview app={app} pool={pool} />);
 		const surface = screen.getByTestId("surface");
 
 		await press();
@@ -136,7 +135,7 @@ describe("Preview", () => {
 
 	test("puts back the initial data on reset and clears the failure", async () => {
 		const app = counter("def handle(state, event):\n    return 1 / 0\n");
-		render(<Preview app={app} grants={[]} pool={pool} />);
+		render(<Preview app={app} pool={pool} />);
 		fireEvent.input(await screen.findByRole("textbox"), {
 			target: { value: "Ada" },
 		});
@@ -150,7 +149,7 @@ describe("Preview", () => {
 	});
 
 	test("puts back the initial data on every reset", async () => {
-		render(<Preview app={INCREMENT} grants={[]} pool={pool} />);
+		render(<Preview app={INCREMENT} pool={pool} />);
 		const reset = screen.getByRole("button", { name: "Reset" });
 		fireEvent.click(reset);
 		fireEvent.input(await screen.findByRole("textbox"), {
@@ -165,7 +164,7 @@ describe("Preview", () => {
 	});
 
 	test("drops a result that arrives after a reset", async () => {
-		render(<Preview app={SLOW_INCREMENT} grants={[]} pool={pool} />);
+		render(<Preview app={SLOW_INCREMENT} pool={pool} />);
 		const surface = screen.getByTestId("surface");
 		await press();
 		await waitFor(() => expect(surface.hasAttribute("inert")).toBe(true));
@@ -183,7 +182,7 @@ describe("Preview", () => {
 			components: [{ id: "root", component: "Text", text: "**bold**" }],
 			handlers: {},
 		};
-		render(<Preview app={app} grants={[]} pool={pool} />);
+		render(<Preview app={app} pool={pool} />);
 
 		await waitFor(() =>
 			expect(
@@ -193,7 +192,7 @@ describe("Preview", () => {
 	});
 
 	test("folds the data and Reset away, and keeps them working", async () => {
-		render(<Preview app={INCREMENT} grants={[]} pool={pool} folded />);
+		render(<Preview app={INCREMENT} pool={pool} folded />);
 		const data = screen.getByText("Data").closest("details") as HTMLElement;
 		expect(data.hasAttribute("open")).toBe(false);
 		expect(data.contains(screen.getByTestId("state"))).toBe(true);
@@ -209,7 +208,7 @@ describe("Preview", () => {
 
 	test("shows a handler's failure outside the folded data", async () => {
 		const app = counter("def handle(state, event):\n    return 1 / 0\n");
-		render(<Preview app={app} grants={[]} pool={pool} folded />);
+		render(<Preview app={app} pool={pool} folded />);
 
 		await press();
 
@@ -218,21 +217,21 @@ describe("Preview", () => {
 	});
 
 	test("names the grants the preview lacks", () => {
-		render(<Preview app={INCREMENT} grants={["fetch"]} pool={pool} />);
+		const app = {
+			...INCREMENT,
+			grants: { files: true, fetch: ["https://a.example"], complete: true },
+		};
+		render(<Preview app={app} pool={pool} />);
 
 		expect(
-			screen.getByText("The preview has no host functions: fetch."),
+			screen.getByText(
+				"The preview has no host functions: files, fetch, complete.",
+			),
 		).toBeTruthy();
 	});
 
-	test("says a pasted app has no host functions", () => {
-		render(<Preview app={INCREMENT} grants={null} pool={pool} />);
-
-		expect(screen.getByText("The preview has no host functions.")).toBeTruthy();
-	});
-
 	test("says nothing about host functions for an app without grants", () => {
-		render(<Preview app={INCREMENT} grants={[]} pool={pool} />);
+		render(<Preview app={INCREMENT} pool={pool} />);
 
 		expect(screen.queryByText(/host functions/)).toBeNull();
 	});
@@ -247,7 +246,6 @@ describe("Preview's driver", () => {
 		render(
 			<Preview
 				app={app}
-				grants={[]}
 				pool={pool}
 				onDriver={(d) => {
 					found = d;
@@ -344,12 +342,7 @@ describe("Preview's driver", () => {
 	test("is withdrawn when the preview goes", async () => {
 		const seen: (Driver | undefined)[] = [];
 		const { unmount } = render(
-			<Preview
-				app={INCREMENT}
-				grants={[]}
-				pool={pool}
-				onDriver={(d) => seen.push(d)}
-			/>,
+			<Preview app={INCREMENT} pool={pool} onDriver={(d) => seen.push(d)} />,
 		);
 		await waitFor(() => expect(seen).toHaveLength(1));
 

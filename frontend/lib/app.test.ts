@@ -2,9 +2,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { Monty } from "@pydantic/monty/wasm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { parse } from "yaml";
-import { type App, validationErrors } from "./app";
+import { type App, MAX_FILE_BYTES, origin, validationErrors } from "./app";
 
 const APPS = new URL("../../tests/apps/", import.meta.url);
+const GRANTS: {
+	origins: { valid: string[]; invalid: string[] };
+	files: { valid: string[]; invalid: string[] };
+	shapes: { grants: unknown[]; files: unknown[] };
+} = parse(readFileSync(new URL("../grants.yaml", APPS), "utf8"));
 
 const BUTTON = [
 	{
@@ -194,7 +199,131 @@ describe("validationErrors", () => {
 			{ data: {}, components: [], handlers: { go: 1 } },
 			"handler 'go' is not a string",
 		],
+		[
+			{ data: {}, components: [], handlers: {}, grants: [] },
+			"the app's grants are not an object",
+		],
+		[
+			{ data: {}, components: [], handlers: {}, grants: { network: true } },
+			"the app's grants have an unknown key 'network'",
+		],
+		[
+			{ data: {}, components: [], handlers: {}, grants: { files: "yes" } },
+			"the app's grants.files is not true or false",
+		],
+		[
+			{ data: {}, components: [], handlers: {}, grants: { complete: 1 } },
+			"the app's grants.complete is not true or false",
+		],
+		[
+			{ data: {}, components: [], handlers: {}, grants: { fetch: [1] } },
+			"the app's grants.fetch is not a list of strings",
+		],
+		[
+			{ data: {}, components: [], handlers: {}, files: [] },
+			"the app's files are not an object",
+		],
+		[
+			{ data: {}, components: [], handlers: {}, files: { "a.txt": 1 } },
+			"file 'a.txt' is not a string",
+		],
 	])("reports an app shaped like %j", async (app, error) => {
 		expect(await validationErrors(pool, app)).toEqual([error]);
+	});
+
+	const granting = (grants: App["grants"], files?: App["files"]): App => ({
+		data: {},
+		components: BUTTON,
+		handlers: { go: HANDLE },
+		grants,
+		...(files && { files }),
+	});
+
+	test.each(GRANTS.shapes.grants)(
+		"refuses grants shaped like %j",
+		async (grants) => {
+			const errors = await validationErrors(pool, {
+				data: {},
+				components: [],
+				handlers: {},
+				grants,
+			});
+
+			expect(errors).toHaveLength(1);
+			expect(errors[0]).toMatch(/^the app's grants/);
+		},
+	);
+
+	test.each(GRANTS.shapes.files)(
+		"refuses files shaped like %j",
+		async (files) => {
+			const errors = await validationErrors(pool, {
+				data: {},
+				components: [],
+				handlers: {},
+				files,
+			});
+
+			expect(errors).toHaveLength(1);
+			expect(errors[0]).toMatch(/^(the app's files|file 'a.txt')/);
+		},
+	);
+
+	test.each(GRANTS.origins.valid)("grants the origin %s", async (url) => {
+		expect(await validationErrors(pool, granting({ fetch: [url] }))).toEqual(
+			[],
+		);
+	});
+
+	test.each(GRANTS.origins.invalid)("refuses %j as an origin", async (url) => {
+		expect(await validationErrors(pool, granting({ fetch: [url] }))).toEqual([
+			`grants: '${url}' is not an origin, scheme://host[:port] with http or https and nothing after`,
+		]);
+	});
+
+	test.each(GRANTS.files.valid)("takes the file name %j", async (name) => {
+		expect(await validationErrors(pool, granting({}, { [name]: "x" }))).toEqual(
+			[],
+		);
+	});
+
+	test.each(GRANTS.files.invalid)("refuses the file name %j", async (name) => {
+		expect(await validationErrors(pool, granting({}, { [name]: "x" }))).toEqual(
+			[
+				`file '${name}': a file name is letters, digits, '.', '_' and '-', starting with a letter or digit, at most 100 characters`,
+			],
+		);
+	});
+
+	test("refuses a starting file over the size limit, in UTF-8 bytes", async () => {
+		const big = "é".repeat(MAX_FILE_BYTES / 2 + 1);
+
+		expect(
+			await validationErrors(pool, granting({}, { "big.txt": big })),
+		).toEqual([`file 'big.txt' is over ${MAX_FILE_BYTES} bytes`]);
+	});
+});
+
+describe("origin", () => {
+	test("drops a URL's path and default port", () => {
+		expect(origin("https://weather.example/Athens?x=1")).toBe(
+			"https://weather.example",
+		);
+		expect(origin("https://weather.example:443/")).toBe(
+			"https://weather.example",
+		);
+		expect(origin("http://weather.example:8080/a")).toBe(
+			"http://weather.example:8080",
+		);
+		expect(origin("HTTP://Weather.Example/")).toBe("http://weather.example");
+	});
+
+	test.each([
+		"ftp://a.example",
+		"https://u:p@a.example",
+		"https://a.example:x",
+		"/a",
+	])("finds no http origin in %s", (url) => {
+		expect(origin(url)).toBeUndefined();
 	});
 });

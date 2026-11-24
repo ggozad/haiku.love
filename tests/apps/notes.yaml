@@ -18,7 +18,7 @@ app:
     load: |
       def handle(state, event):
           return {**state, "note": read_file("note.txt")}
-grants: [read_file, write_file]
+  grants: {files: true}
 script:
   - {fill: /note, value: buy milk}
   - {press: save}

@@ -14,19 +14,7 @@ describe("listApps", () => {
 		expect(evals[0].app.data).toEqual({ count: 0 });
 	});
 
-	test("gives a reference app the grants of its case", () => {
-		const weather = apps.find(
-			(listed) => listed.group === "eval" && listed.name === "weather",
-		);
-
-		expect(weather?.grants).toEqual(["fetch"]);
-	});
-
-	test("gives an app without grants none", () => {
-		expect(apps[0].grants).toEqual([]);
-	});
-
-	test("lists the shared test apps with their grants", () => {
+	test("lists the shared test apps", () => {
 		const tests = apps.filter((listed) => listed.group === "test");
 
 		expect(tests.map((listed) => listed.name)).toEqual([
@@ -37,9 +25,8 @@ describe("listApps", () => {
 			"todo",
 			"weather",
 		]);
-		expect(tests.find((listed) => listed.name === "notes")?.grants).toEqual([
-			"read_file",
-			"write_file",
-		]);
+		expect(tests.find((listed) => listed.name === "notes")?.app.grants).toEqual(
+			{ files: true },
+		);
 	});
 });

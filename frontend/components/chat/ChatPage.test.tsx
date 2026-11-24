@@ -594,7 +594,7 @@ describe("ChatPage", () => {
 		expect(state()).toEqual({ count: 0 });
 	});
 
-	test("leaves steps for an app whose preview never opens unanswered", async () => {
+	test("answers that it ran out of time when the preview never opens", async () => {
 		backend.add({ state: { app: { data: {} }, app_id: "a1" } });
 		backend.runs.push({
 			before: [steps("a1", ["increment"], 0.1)],
@@ -605,8 +605,48 @@ describe("ChatPage", () => {
 
 		send("Try it.");
 
-		await new Promise((resolve) => setTimeout(resolve, 300));
+		await waitFor(() => expect(backend.answers).toHaveLength(1));
+		expect(backend.answers[0].body).toEqual({
+			states: [],
+			failure: "ran out of time",
+		});
+	});
+
+	test("leaves steps unanswered when the user stops the reply before the preview opens", async () => {
+		backend.add({ state: { app: { data: {} }, app_id: "a1" } });
+		backend.runs.push({
+			before: [steps("a1", ["increment"], 0.3)],
+			gate: gate().promise,
+		});
+		page();
+		await ready();
+
+		send("Try it.");
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		fireEvent.click(screen.getByLabelText("Stop"));
+
+		await new Promise((resolve) => setTimeout(resolve, 400));
 		expect(backend.answers).toEqual([]);
+	});
+
+	test("takes no step past the deadline, and answers with the steps taken", async () => {
+		backend.add({ state: { app: COUNTER, app_id: "a1" } });
+		page(300);
+		await ready();
+		backend.runs.push({
+			before: [steps("a1", ["increment", "increment"], 0.5)],
+			gate: gate().promise,
+		});
+
+		send("Try it.");
+
+		await waitFor(() => expect(backend.answers).toHaveLength(1));
+		expect(backend.answers[0].body).toEqual({
+			start: { count: 0 },
+			states: [{ count: 1 }],
+			failure: "ran out of time",
+		});
+		expect(state()).toEqual({ count: 1 });
 	});
 
 	test("leaves other custom events alone", async () => {

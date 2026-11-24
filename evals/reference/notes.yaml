@@ -41,3 +41,5 @@ handlers:
   load: |
     def handle(state, event):
         return {**state, "note": read_file("notes.txt")}
+grants:
+  files: true

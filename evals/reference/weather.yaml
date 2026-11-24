@@ -33,3 +33,6 @@ handlers:
   check: |
     def handle(state, event):
         return {**state, "report": fetch("https://weather.example/" + event["city"])}
+grants:
+  fetch:
+  - https://weather.example

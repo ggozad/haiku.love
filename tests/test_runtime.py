@@ -1,6 +1,6 @@
 from pydantic_monty import AsyncMonty
 
-from haiku.love.app import App
+from haiku.love.app import App, Grants
 from haiku.love.host import Fixture, Host
 from haiku.love.runtime import HandlerFailed, act
 
@@ -10,13 +10,9 @@ def app_with(source: str) -> App:
 
 
 async def run(pool: AsyncMonty, source: str, host: Host | None = None):
+    app = app_with(source)
     return await act(
-        pool,
-        app_with(source),
-        {"count": 1},
-        "go",
-        {"step": 2},
-        host or Host(Fixture(), grants=[]),
+        pool, app, {"count": 1}, "go", {"step": 2}, host or Host(Fixture(), app)
     )
 
 
@@ -33,13 +29,17 @@ async def test_act_leaves_the_given_state_alone(pool: AsyncMonty):
     state = {"count": 1}
     source = "def handle(state, event):\n    state['count'] = 9\n    return state\n"
 
-    await act(pool, app_with(source), state, "go", {}, Host(Fixture(), grants=[]))
+    app = app_with(source)
+    await act(pool, app, state, "go", {}, Host(Fixture(), app))
 
     assert state == {"count": 1}
 
 
 async def test_act_reaches_granted_host_functions(pool: AsyncMonty):
-    host = Host(Fixture(), grants=["write_file"])
+    host = Host(
+        Fixture(),
+        App(data={}, components=[], handlers={}, grants=Grants(files=True)),
+    )
     source = (
         "def handle(state, event):\n    write_file('a.txt', 'hi')\n    return state\n"
     )
@@ -49,7 +49,8 @@ async def test_act_reaches_granted_host_functions(pool: AsyncMonty):
 
 
 async def test_an_unknown_action_fails(pool: AsyncMonty):
-    result = await act(pool, app_with(""), {}, "other", {}, Host(Fixture(), grants=[]))
+    app = app_with("")
+    result = await act(pool, app, {}, "other", {}, Host(Fixture(), app))
 
     assert result == HandlerFailed(
         handler="other", kind="missing", message="no handler named 'other'"

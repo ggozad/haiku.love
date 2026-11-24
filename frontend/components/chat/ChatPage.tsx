@@ -146,7 +146,6 @@ function ChatSession({
 			opening.open(
 				pool,
 				app,
-				[],
 				appId === undefined
 					? undefined
 					: { id: appId, data: known.current.get(appId) },
@@ -256,23 +255,32 @@ function ChatSession({
 			});
 			return;
 		}
-		const over = () => signal.aborted || Date.now() >= asked.deadline * 1000;
+		const late = () => Date.now() >= asked.deadline * 1000;
 		let driver = drivers.current.get(asked.app_id);
 		// ponytail: polls for the preview, which opens once the app validates.
 		while (driver === undefined) {
-			if (over()) return;
+			if (signal.aborted) return;
+			if (late()) {
+				await answer(asked.command, { states: [], failure: "ran out of time" });
+				return;
+			}
 			await sleep(50);
 			driver = drivers.current.get(asked.app_id);
 		}
 		const played = await driver(asked.steps, async () => {
 			await sleep(pause);
-			return !over();
+			return !signal.aborted && !late();
 		});
-		if (over()) return;
+		if (signal.aborted) return;
+		const failure = played.failure
+			? failureText(played.failure)
+			: played.states.length < asked.steps.length
+				? "ran out of time"
+				: undefined;
 		await answer(asked.command, {
 			start: played.start,
 			states: played.states,
-			...(played.failure && { failure: failureText(played.failure) }),
+			...(failure && { failure }),
 		});
 	};
 

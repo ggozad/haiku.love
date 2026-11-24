@@ -34,3 +34,5 @@ handlers:
     def handle(state, event):
         reply = complete("Is this review positive or negative? Answer with one word.\n" + event["review"])
         return {**state, "sentiment": reply.strip().lower()}
+grants:
+  complete: true

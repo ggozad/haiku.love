@@ -3,11 +3,21 @@ from typing import Any
 
 import pytest
 import yaml
+from pydantic import ValidationError
 from pydantic_monty import AsyncMonty
 
-from haiku.love.app import App, validation_errors, without_validators
+from haiku.love.app import (
+    MAX_FILE_BYTES,
+    App,
+    Grants,
+    beyond,
+    origin,
+    validation_errors,
+    without_validators,
+)
 
 APPS = Path(__file__).parent / "apps"
+GRANTS = yaml.safe_load((Path(__file__).parent / "grants.yaml").read_text())
 
 BUTTON = [
     {
@@ -392,3 +402,102 @@ async def test_a_property_named_like_a_validator_is_kept(pool: AsyncMonty):
         "component 'a' function-after[ActionFunctionCallWrapper]:" in e for e in errors
     )
     assert any("component 'b' list[0]:" in e and "'list[0]'" in e for e in errors)
+
+
+@pytest.mark.parametrize("url", GRANTS["origins"]["valid"])
+async def test_an_origin_is_granted(pool: AsyncMonty, url: str):
+    app = App(
+        data={}, components=BUTTON, handlers={"go": HANDLE}, grants=Grants(fetch=[url])
+    )
+
+    assert await validation_errors(pool, app) == []
+
+
+@pytest.mark.parametrize("url", GRANTS["origins"]["invalid"])
+async def test_anything_but_an_origin_is_refused(pool: AsyncMonty, url: str):
+    app = App(
+        data={}, components=BUTTON, handlers={"go": HANDLE}, grants=Grants(fetch=[url])
+    )
+
+    assert await validation_errors(pool, app) == [
+        f"grants: '{url}' is not an origin, scheme://host[:port] with http or https and nothing after"
+    ]
+
+
+@pytest.mark.parametrize("name", GRANTS["files"]["valid"])
+async def test_a_plain_file_name_is_taken(pool: AsyncMonty, name: str):
+    app = App(data={}, components=BUTTON, handlers={"go": HANDLE}, files={name: "x"})
+
+    assert await validation_errors(pool, app) == []
+
+
+@pytest.mark.parametrize("name", GRANTS["files"]["invalid"])
+async def test_a_file_name_that_is_not_plain_is_refused(pool: AsyncMonty, name: str):
+    app = App(data={}, components=BUTTON, handlers={"go": HANDLE}, files={name: "x"})
+
+    assert await validation_errors(pool, app) == [
+        f"file '{name}': a file name is letters, digits, '.', '_' and '-', starting with a letter or digit, at most 100 characters"
+    ]
+
+
+async def test_a_starting_file_over_the_size_limit_is_refused(pool: AsyncMonty):
+    app = App(
+        data={},
+        components=BUTTON,
+        handlers={"go": HANDLE},
+        files={"big.txt": "é" * (MAX_FILE_BYTES // 2 + 1)},
+    )
+
+    assert await validation_errors(pool, app) == [
+        f"file 'big.txt' is over {MAX_FILE_BYTES} bytes"
+    ]
+
+
+@pytest.mark.parametrize("grants", GRANTS["shapes"]["grants"])
+def test_grants_of_the_wrong_shape_are_refused(grants: Any):
+    with pytest.raises(ValidationError):
+        App.model_validate(
+            {"data": {}, "components": [], "handlers": {}, "grants": grants}
+        )
+
+
+@pytest.mark.parametrize("files", GRANTS["shapes"]["files"])
+def test_files_of_the_wrong_shape_are_refused(files: Any):
+    with pytest.raises(ValidationError):
+        App.model_validate(
+            {"data": {}, "components": [], "handlers": {}, "files": files}
+        )
+
+
+def test_an_app_grants_nothing_by_default():
+    app = App(data={}, components=BUTTON, handlers={})
+
+    assert app.grants == Grants(files=False, fetch=[], complete=False)
+    assert app.files == {}
+
+
+def test_a_urls_origin_drops_its_path_and_default_port():
+    assert origin("https://weather.example/Athens?x=1") == "https://weather.example"
+    assert origin("https://weather.example:443/") == "https://weather.example"
+    assert origin("http://weather.example:8080/a") == "http://weather.example:8080"
+    assert origin("HTTP://Weather.Example/") == "http://weather.example"
+
+
+@pytest.mark.parametrize(
+    "url", ["ftp://a.example", "https://u:p@a.example", "https://a.example:x", "/a"]
+)
+def test_a_url_without_an_http_origin_has_none(url: str):
+    assert origin(url) is None
+
+
+def test_beyond_names_what_grants_ask_past_the_allowed():
+    asked = Grants(
+        files=True, fetch=["https://a.example", "https://b.example"], complete=True
+    )
+
+    assert beyond(asked, Grants(fetch=["https://a.example"])) == [
+        "files",
+        "complete",
+        "fetch from https://b.example",
+    ]
+    assert beyond(asked, asked) == []

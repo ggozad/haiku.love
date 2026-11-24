@@ -19,7 +19,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_monty import AsyncMonty
 
-from haiku.love.app import App, validation_errors
+from haiku.love.app import App, Grants, validation_errors
 from haiku.love.builder import (
     EXAMPLE,
     EXPRESS_INSTRUCTIONS,
@@ -141,18 +141,23 @@ def test_chat_model_without_settings_has_none():
 async def test_build_returns_the_models_app(pool: AsyncMonty):
     model, seen = answering(COUNTER)
 
-    app = await build(builder(model), pool, "A counter", grants=[])
+    app = await build(builder(model), pool, "A counter", grants=Grants())
 
     assert app == App.model_validate(COUNTER)
     assert len(seen) == 1
 
 
-async def test_the_prompt_carries_the_description_and_the_granted_functions(
+async def test_the_prompt_carries_the_description_and_what_may_be_granted(
     pool: AsyncMonty,
 ):
     model, seen = answering(COUNTER)
 
-    await build(builder(model), pool, "A notes app", grants=["read_file", "fetch"])
+    await build(
+        builder(model),
+        pool,
+        "A notes app",
+        grants=Grants(files=True, fetch=["https://a.example", "https://b.example"]),
+    )
 
     [prompt] = [
         part.content for part in seen[0][0].parts if isinstance(part, UserPromptPart)
@@ -160,14 +165,17 @@ async def test_the_prompt_carries_the_description_and_the_granted_functions(
     assert isinstance(prompt, str)
     assert "A notes app" in prompt
     assert "read_file(path: str) -> str" in prompt
+    assert "write_file(path: str, content: str) -> None" in prompt
+    assert '"files": true' in prompt
     assert "fetch(url: str) -> str" in prompt
-    assert "write_file" not in prompt
+    assert "https://a.example, https://b.example" in prompt
+    assert "complete" not in prompt
 
 
 async def test_the_prompt_says_when_no_function_is_granted(pool: AsyncMonty):
     model, seen = answering(COUNTER)
 
-    await build(builder(model), pool, "A counter", grants=[])
+    await build(builder(model), pool, "A counter", grants=Grants())
 
     [prompt] = [
         part.content for part in seen[0][0].parts if isinstance(part, UserPromptPart)
@@ -178,7 +186,7 @@ async def test_the_prompt_says_when_no_function_is_granted(pool: AsyncMonty):
 async def test_an_invalid_app_is_sent_back_with_its_errors(pool: AsyncMonty):
     model, seen = answering(BROKEN, COUNTER)
 
-    app = await build(builder(model), pool, "A counter", grants=[])
+    app = await build(builder(model), pool, "A counter", grants=Grants())
 
     assert app == App.model_validate(COUNTER)
     retries = [
@@ -193,7 +201,7 @@ async def test_build_gives_up_after_the_retries(pool: AsyncMonty):
     model, seen = answering(BROKEN)
 
     with pytest.raises(UnexpectedModelBehavior):
-        await build(builder(model, retries=2), pool, "A counter", grants=[])
+        await build(builder(model, retries=2), pool, "A counter", grants=Grants())
 
     assert len(seen) == 3
 
@@ -206,7 +214,10 @@ async def test_qwen_builds_a_valid_counter(
 
     async with builder(qwen) as agent:
         app = await build(
-            agent, pool, "A counter with buttons to add and subtract one.", grants=[]
+            agent,
+            pool,
+            "A counter with buttons to add and subtract one.",
+            grants=Grants(),
         )
 
     assert await validation_errors(pool, app) == []
@@ -228,7 +239,7 @@ def recording_mode(app: dict[str, Any]) -> tuple[FunctionModel, list[str]]:
 async def test_builder_asks_for_tool_output_by_default(pool: AsyncMonty):
     model, modes = recording_mode(COUNTER)
 
-    await build(builder(model), pool, "A counter", grants=[])
+    await build(builder(model), pool, "A counter", grants=Grants())
 
     assert modes == ["tool"]
 
@@ -236,7 +247,9 @@ async def test_builder_asks_for_tool_output_by_default(pool: AsyncMonty):
 async def test_builder_asks_for_native_output_when_told(pool: AsyncMonty):
     model, modes = recording_mode(COUNTER)
 
-    app = await build(builder(model, output="native"), pool, "A counter", grants=[])
+    app = await build(
+        builder(model, output="native"), pool, "A counter", grants=Grants()
+    )
 
     assert app == App.model_validate(COUNTER)
     assert modes == ["native"]
@@ -251,6 +264,13 @@ def test_the_prompt_drops_the_catalogs_message_format_examples():
 def test_both_prompts_say_a_modal_shows_its_trigger_in_its_own_place():
     for instructions in (INSTRUCTIONS, EXPRESS_INSTRUCTIONS):
         assert "A Modal shows its trigger where the Modal is placed" in instructions
+
+
+def test_both_prompts_say_how_an_app_declares_grants_and_starting_files():
+    assert "`grants`" in INSTRUCTIONS
+    assert "`files`" in INSTRUCTIONS
+    assert "<grants>" in EXPRESS_INSTRUCTIONS
+    assert "<files>" in EXPRESS_INSTRUCTIONS
 
 
 def test_the_prompts_example_is_the_todo_app():

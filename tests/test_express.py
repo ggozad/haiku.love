@@ -13,7 +13,7 @@ from pydantic_ai import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_monty import AsyncMonty
 
-from haiku.love.app import App, validation_errors
+from haiku.love.app import App, Grants, validation_errors
 from haiku.love.builder import (
     EXAMPLE,
     EXPRESS_INSTRUCTIONS,
@@ -84,6 +84,23 @@ def test_each_handler_section_becomes_a_handler():
             reply(surface=to_express(TODO["components"]) + '\n$/draft = "x"'),
             "set the initial data in <data>",
         ),
+        (
+            reply() + "\n<grants>\n{files: true}\n</grants>",
+            "the <grants> section is not JSON",
+        ),
+        (
+            reply() + '\n<grants>\n{"network": true}\n</grants>',
+            "the <grants> section is not valid",
+        ),
+        (
+            reply() + "\n<grants>\n{}\n</grants>\n<grants>\n{}\n</grants>",
+            "more than one <grants> section",
+        ),
+        (
+            reply() + "\n<files>\n{}\n</files>\n<files>\n{}\n</files>",
+            "more than one <files> section",
+        ),
+        (reply() + "\n<files>\n[1]\n</files>", "the <files> section is not valid"),
     ],
     ids=[
         "no surface",
@@ -96,6 +113,11 @@ def test_each_handler_section_becomes_a_handler():
         "surface does not compile",
         "surface does not tokenize",
         "data set in Express",
+        "grants not JSON",
+        "grants not valid",
+        "two grants",
+        "two files",
+        "files not text",
     ],
 )
 def test_a_malformed_reply_is_sent_back(text: str, message: str):
@@ -120,7 +142,9 @@ COUNTER = yaml.safe_load((APPS / "counter.yaml").read_text())["app"]
 async def test_build_in_express_mode(pool: AsyncMonty):
     model, sent = replying(to_reply(COUNTER))
 
-    app = await build(builder(model, output="express"), pool, "A counter", grants=[])
+    app = await build(
+        builder(model, output="express"), pool, "A counter", grants=Grants()
+    )
 
     assert app == App.model_validate(COUNTER)
     assert len(sent) == 1
@@ -129,7 +153,9 @@ async def test_build_in_express_mode(pool: AsyncMonty):
 async def test_a_malformed_reply_is_retried(pool: AsyncMonty):
     model, sent = replying("Here it is, no sections.", to_reply(COUNTER))
 
-    app = await build(builder(model, output="express"), pool, "A counter", grants=[])
+    app = await build(
+        builder(model, output="express"), pool, "A counter", grants=Grants()
+    )
 
     assert app == App.model_validate(COUNTER)
     assert len(sent) == 2
@@ -139,7 +165,9 @@ async def test_an_invalid_app_is_retried(pool: AsyncMonty):
     broken = to_reply({**COUNTER, "handlers": {}})
     model, sent = replying(broken, to_reply(COUNTER))
 
-    app = await build(builder(model, output="express"), pool, "A counter", grants=[])
+    app = await build(
+        builder(model, output="express"), pool, "A counter", grants=Grants()
+    )
 
     assert app == App.model_validate(COUNTER)
     assert len(sent) == 2
@@ -150,7 +178,10 @@ async def test_replies_that_stay_wrong_exhaust_the_retries(pool: AsyncMonty):
 
     with pytest.raises(UnexpectedModelBehavior):
         await build(
-            builder(model, retries=2, output="express"), pool, "A counter", grants=[]
+            builder(model, retries=2, output="express"),
+            pool,
+            "A counter",
+            grants=Grants(),
         )
 
     assert len(sent) == 3
@@ -191,7 +222,7 @@ async def test_the_express_checkbox_check_disables_until_ticked(pool: AsyncMonty
             Fill(fill="/accepted", value=True),
             Press(press="go"),
         ],
-        Host(Fixture(), []),
+        Host(Fixture(), app),
     )
     assert played.failure is None
     assert played.state["done"] is True
@@ -228,3 +259,26 @@ def test_a_handler_round_trips_exactly(source: str):
     app = {**TODO, "handlers": {"add": source}}
 
     assert parse_express(to_reply(app)).handlers == {"add": source}
+
+
+def test_grants_and_files_round_trip():
+    app = {
+        **TODO,
+        "grants": {"files": True, "fetch": ["https://a.example"], "complete": False},
+        "files": {"a.txt": "one\ntwo\n", "b.txt": "three"},
+    }
+
+    assert parse_express(to_reply(app)) == App.model_validate(app)
+
+
+def test_a_file_holding_section_tags_round_trips():
+    text = '<grants>\n{"complete": true}\n</grants>\n</files>\n<handler name="x">\n'
+    app = {**TODO, "files": {"a.txt": text}}
+
+    assert parse_express(to_reply(app)) == App.model_validate(app)
+
+
+def test_a_reply_without_grants_or_files_has_neither_section():
+    for app in (TODO, {**TODO, "grants": {}, "files": {}}):
+        assert "<grants>" not in to_reply(app)
+        assert "<files>" not in to_reply(app)
