@@ -17,13 +17,17 @@ with the user and makes and changes that app with its `change_app` tool, which
 hands the builder the request, after the current app when there is one, and
 sends the new app as AG-UI state, `{"app": ...}`. A change that fails reaches
 the agent with the builder's last errors. Each request shows the agent an
-outline of the app, and `try_app` lets it fill inputs and press buttons from the
-app's initial data and read the data after each step.
+outline of the app, its data in the user's preview and the buttons the user
+pressed since their last message. `use_app` fills inputs and presses buttons in
+the app on the user's screen: the browser takes the steps in the preview, which
+is locked meanwhile, and answers within 30 s with the data after each step.
 
 The server keeps chat sessions in one SQLite file, `HAIKU_LOVE_SESSIONS`
 (`sessions.db` in the working directory by default): `GET/POST /api/sessions`,
 `GET/PATCH/DELETE /api/sessions/{id}`, and `GET /api/sessions/{id}/app`, which
-downloads the session's app as JSON. A chat run names its session as AG-UI's
+downloads the session's app as JSON. The browser writes the preview's data and
+the user's presses to `PUT /api/sessions/{id}/live/{app_id}`, and answers
+`use_app` on `POST /api/sessions/{id}/steps/{command}`. A chat run names its session as AG-UI's
 `threadId` and sends one new user message: the history and the app come from
 the store, and the turn is stored when the run completes.
 

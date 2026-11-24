@@ -37,9 +37,9 @@ haiku/                   # NO __init__.py (implicit namespace package)
     ├── interaction.py   # play(): Fill/Press steps through a2ui-core's headless renderer, Press `within` a container or expecting `disabled`; the state per step; NotReachable, Rejected
     ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; prompt(), build(), edit_description() (the current app as the route writes it, then the change), retry_text(), rejection(); INSTRUCTIONS (JSON modes) and EXPRESS_INSTRUCTIONS share LOGIC; EXAMPLE (the todo app)
     ├── express.py       # parse_express(): an App from an Express reply (<a2ui>, <data>, <handler> sections), every problem a ModelRetry; to_express(), to_reply()
-    ├── chat.py          # chat_agent(): talks with the user; AppCapability: change_app (sequential) makes or changes the session's one App from the request and the current app, puts it in ChatDeps.state and sends it as STATE_SNAPSHOT, or returns the builder's final rejection, try_app plays Fill/Press steps through the app from its initial data with no grants and returns the data after each step or the failure, leaving the session alone; and per-request instructions with outline(), the app's component tree
-    ├── server.py        # create_app(): POST /v1/chat/stream, a chat run on a stored session (start_turn: one new user message, history and state from the store; turn_events: the turn committed, shielded, before RUN_FINISHED), and the session routes; `python -m haiku.love.server`
-    ├── sessions.py      # Sessions: chat sessions in one SQLite file (HAIKU_LOVE_SESSIONS, default sessions.db), messages, state and committed run ids; admit/release hold a session for one run; the /api/sessions routes, /app downloads the session's App
+    ├── chat.py          # chat_agent(): talks with the user; AppCapability: change_app (sequential) makes or changes the session's one App from the request and the current app, puts it in ChatDeps.state with a new app_id and sends it as STATE_SNAPSHOT, or returns the builder's final rejection; use_app sends Fill/Press steps to the user's browser (AppStepsRequested, forwarded as the app_steps custom event) and waits in Commands for its Answer, the data after each step or the failure; and per-request instructions with outline(), the app's component tree, its live data and the user's presses
+    ├── server.py        # create_app(): POST /v1/chat/stream, a chat run on a stored session (start_turn: one new user message, history and state from the store; turn_events: the turn committed, shielded, before RUN_FINISHED), POST /api/sessions/{id}/steps/{command} for the browser's answers to use_app, and the session routes; `python -m haiku.love.server`
+    ├── sessions.py      # Sessions: chat sessions in one SQLite file (HAIKU_LOVE_SESSIONS, default sessions.db), messages, state and committed run ids, each app's live data and the user's presses (write_live, live; a commit drops other apps' data and the presses the run showed); admit/release hold a session for one run; the /api/sessions routes, /app downloads the session's App, /live/{app_id} takes the browser's writes
     └── telemetry.py     # configure_logfire(): whether a token was found
 evals/
 ├── cases.yaml           # the build eval's cases (tiers state, lists, host, screens, complex, edits): description, an edit case's start app, grants, fixture, script, expected state, files and prompts
@@ -51,20 +51,21 @@ haiku.love.yaml          # the models: qwen, gemma on ollama-box's Ollama, glimm
 frontend/                # Next.js; apps run in the browser
 ├── app/                 # routes, no logic; / is the chat, /preview lists the apps, /api/backend/* forwards to the backend through lib/proxy.ts
 ├── components/
-│   ├── chat/            # after haiku.rag's chat: ChatPage (a session over HttpAgent, runs settled against the store, the app pane following the state), MessageList, Activity, Composer, SessionMenu, Markdown
+│   ├── chat/            # after haiku.rag's chat: ChatPage (a session over HttpAgent, runs settled against the store, the app pane following the state, the preview's writes flushed before a message, the agent's app_steps taken on the preview and answered), MessageList, Activity, Composer, SessionMenu, Markdown
 │   ├── ui/              # shadcn/ui parts the chat uses, trimmed to what it uses
 │   ├── Workbench.tsx    # the reference and test apps, a box for a pasted App
-│   ├── AppPane.tsx      # useOpening(): validationErrors() before opening, the latest open lands; AppPane: the errors or the Preview
-│   └── Preview.tsx      # one app: A2uiSurface with Markdown from @a2ui/markdown-it, handlers through act(), inert while one runs, the last failure, the data model and Reset (folded under "Data" in the chat)
+│   ├── AppPane.tsx      # useOpening(): validationErrors() before opening, the latest open lands; AppPane: the errors or the Preview, its changes, presses and driver under the app's id
+│   └── Preview.tsx      # one app: A2uiSurface with Markdown from @a2ui/markdown-it, handlers through act(), the user's presses and a Driver's steps one at a time, inert while one runs, the last failure, the data model and Reset (folded under "Data" in the chat, disabled while a driver runs)
 └── lib/
     ├── monty.ts         # useMonty(): the page's Monty pool, created in the browser
-    ├── backend.ts       # Backend: the session routes, the stream URL, reconcile() of a run the page did not see finish
-    ├── chat.ts          # segments(), activitySummary(), runTurn() with its checkpoint undo, drafts and the pending run in sessionStorage
+    ├── backend.ts       # Backend: the session routes, putLive(), answerSteps(), the stream URL, reconcile() of a run the page did not see finish
+    ├── live.ts          # LiveQueue: the preview's data and presses to the session, one write in flight, the rest merged; flush()
+    ├── chat.ts          # segments(), activitySummary(), runTurn() with its checkpoint undo and custom events, drafts and the pending run in sessionStorage
     ├── proxy.ts         # proxy(): forwards a request to the backend, streaming both bodies; backendUrl() from HAIKU_LOVE_BACKEND_URL
     ├── apps.ts          # listApps(): evals/reference in case order with each case's grants, and tests/apps
     ├── app.ts           # App, LIMITS, operations(), processor(); validationErrors(): the app's shape, A2UI errors, components placed more than once, actions with no handler, handlers that do not load
     ├── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, the new state or a HandlerFailed
-    └── play.ts          # play(): Fill/Press steps through web_core, as interaction.py; parity tests play tests/apps and the grantless eval cases on their reference apps
+    └── play.ts          # play(): Fill/Press steps through web_core, as interaction.py; drive() takes them on a rendered surface, the preview's included; failureText(); parity tests play tests/apps and the grantless eval cases on their reference apps
 frontend/test/backend.ts # a stub backend for component tests: the session routes in memory, scripted AG-UI runs
 tests/apps/              # hand-written apps with a script and the expected state; frontend/lib/play.test.ts plays the ones without grants
 ```
@@ -207,6 +208,11 @@ Each entry is the trap and what to do.
   frontend's proxy uses, gives up after 300 s without a body byte, and a build
   on qwen can take longer. The chat stream sends an SSE comment,
   `: keepalive`, after 15 s without an event.
+- **pydantic-ai keeps a capability's events off AG-UI**, and refuses a
+  `CustomEvent` emitted from a capability's tool. `use_app` emits a
+  `CapabilityEvent`, and an `agent.on_event` listener re-emits it as the
+  `app_steps` custom event. The listener makes every run of the chat agent
+  stream: a `FunctionModel` for it needs a `stream_function`.
 - **Next writes its own `AGENTS.md`** into `frontend/` unless
   `agentRules: false` is set in `next.config.ts`.
 - **ty treats `dict` as invariant:** type read-only parameters that accept
