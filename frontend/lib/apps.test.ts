@@ -14,6 +14,15 @@ describe("listApps", () => {
 		expect(evals[0].app.data).toEqual({ count: 0 });
 	});
 
+	test("gives each app its fixture, or an empty one", () => {
+		const weather = apps.find((listed) => listed.name === "weather");
+
+		expect(weather?.fixture).toEqual({
+			responses: { "https://weather.example/Athens": "Sunny, 24°C" },
+		});
+		expect(apps[0].fixture).toEqual({});
+	});
+
 	test("lists the shared test apps", () => {
 		const tests = apps.filter((listed) => listed.group === "test");
 

@@ -1,6 +1,8 @@
 import { Monty } from "@pydantic/monty/wasm";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { act, HandlerFailed } from "./runtime";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import type { App, Grants } from "./app";
+import { FixtureHost, granted, type Host, HostError } from "./host";
+import { act, HandlerFailed, HOST_LIMITS, type HostLimits } from "./runtime";
 
 let pool: Monty;
 
@@ -12,13 +14,29 @@ afterAll(async () => {
 	await pool.close();
 });
 
-function run(source: string) {
+const NO_HOST = new FixtureHost({});
+const NO_CALLS = granted({ data: {}, components: [], handlers: {} }, NO_HOST);
+
+function run(
+	source: string,
+	grants: Grants = {},
+	host: Host = NO_HOST,
+	options: { signal?: AbortSignal; limits?: HostLimits } = {},
+) {
+	const app: App = {
+		data: {},
+		components: [],
+		handlers: { go: source },
+		grants,
+	};
 	return act(
 		pool,
-		{ data: {}, components: [], handlers: { go: source } },
+		app,
 		{ count: 1 },
 		"go",
 		{ step: 2 },
+		granted(app, host),
+		options,
 	);
 }
 
@@ -82,6 +100,7 @@ describe("act", () => {
 				{},
 				"go",
 				{},
+				NO_CALLS,
 			),
 		).rejects.toThrow("no worker");
 	});
@@ -97,6 +116,7 @@ describe("act", () => {
 			state,
 			"go",
 			{},
+			NO_CALLS,
 		);
 
 		expect(state).toEqual({ count: 1 });
@@ -109,6 +129,7 @@ describe("act", () => {
 			{},
 			"other",
 			{},
+			NO_CALLS,
 		);
 
 		expect(result).toEqual({
@@ -118,7 +139,7 @@ describe("act", () => {
 		});
 	});
 
-	test("fails when a handler calls a host function", async () => {
+	test("fails when a handler calls a host function it is not granted", async () => {
 		const result = failed(
 			await run("def handle(state, event):\n    return {'body': fetch('u')}\n"),
 		);
@@ -178,5 +199,300 @@ describe("act", () => {
 		);
 
 		expect(result.kind).toBe("state");
+	});
+});
+
+/** A host whose fetch answers when told to, recording each URL it is asked for. */
+function held() {
+	const asked: string[] = [];
+	const answers: ((body: string) => void)[] = [];
+	const host = fetching((url) => {
+		asked.push(url);
+		return new Promise((resolve) => answers.push(resolve));
+	});
+	return { host, asked, answers };
+}
+
+const FETCH = { fetch: ["https://a.example"] };
+
+function fetching(fetch: Host["fetch"]): Host {
+	const host = new FixtureHost({});
+	host.fetch = fetch;
+	return host;
+}
+
+describe("act's host functions", () => {
+	test("returns each call's value into the handler", async () => {
+		const host = new FixtureHost({
+			files: { "a.txt": "one" },
+			responses: { "https://a.example/x": "body" },
+			completions: ["reply"],
+		});
+		const source =
+			"def handle(state, event):\n" +
+			"    write_file('b.txt', read_file('a.txt') + '!')\n" +
+			"    return {'b': read_file('b.txt'), 'f': fetch('https://a.example/x'), 'c': complete('hi')}\n";
+
+		const result = await run(
+			source,
+			{ files: true, fetch: ["https://a.example"], complete: true },
+			host,
+		);
+
+		expect(result).toEqual({ b: "one!", f: "body", c: "reply" });
+		expect(host.files["b.txt"]).toBe("one!");
+		expect(host.prompts).toEqual(["hi"]);
+	});
+
+	test("raises a host error in the handler as its Python exception", async () => {
+		const source =
+			"def handle(state, event):\n" +
+			"    try:\n" +
+			"        fetch('https://b.example')\n" +
+			"    except PermissionError as error:\n" +
+			"        return {'caught': str(error)}\n";
+
+		expect(await run(source, FETCH)).toEqual({
+			caught: "https://b.example: not an origin the app is granted",
+		});
+	});
+
+	test("raises any other error of the host as a RuntimeError", async () => {
+		const host = fetching(() => Promise.reject(new Error("broken")));
+
+		const result = failed(
+			await run(
+				"def handle(state, event):\n    return {'b': fetch('https://a.example')}\n",
+				FETCH,
+				host,
+			),
+		);
+
+		expect(result.message).toBe("RuntimeError: broken");
+	});
+
+	test("raises NameError for a name that is no host function", async () => {
+		const result = failed(
+			await run("def handle(state, event):\n    return {'x': launch()}\n"),
+		);
+
+		expect(result.message).toContain("NameError");
+		expect(result.message).toContain("launch");
+	});
+
+	test("raises TimeoutError in the handler when a call takes too long", async () => {
+		const { host } = held();
+		const source =
+			"def handle(state, event):\n" +
+			"    try:\n" +
+			"        fetch('https://a.example')\n" +
+			"    except TimeoutError as error:\n" +
+			"        return {'late': str(error)}\n";
+
+		const result = await run(source, FETCH, host, {
+			limits: { calls: { ...HOST_LIMITS.calls, fetch: 0.05 }, handler: 10 },
+		});
+
+		expect(result).toEqual({ late: "fetch took longer than 0.05 s" });
+	});
+
+	test("raises TimeoutError once the handler's own budget is spent", async () => {
+		const { host, answers } = held();
+		const source =
+			"def handle(state, event):\n" +
+			"    fetch('https://a.example')\n" +
+			"    return {'n': fetch('https://a.example')}\n";
+		const answering = setInterval(() => {
+			for (const answer of answers.splice(0)) answer("ok");
+		}, 40);
+
+		const result = failed(
+			await run(source, FETCH, host, {
+				limits: { calls: HOST_LIMITS.calls, handler: 0.06 },
+			}),
+		);
+		clearInterval(answering);
+
+		expect(result.message).toBe(
+			"TimeoutError: the handler took longer than 0.06 s",
+		);
+	});
+
+	test("makes no further call once stopped", async () => {
+		const { host, asked, answers } = held();
+		const stop = new AbortController();
+		const source =
+			"def handle(state, event):\n" +
+			"    fetch('https://a.example/1')\n" +
+			"    return {'n': fetch('https://a.example/2')}\n";
+
+		const running = run(source, FETCH, host, { signal: stop.signal });
+		await vi.waitFor(() => expect(asked).toHaveLength(1));
+		stop.abort();
+		answers[0]("ok");
+
+		expect(failed(await running)).toEqual({
+			handler: "go",
+			kind: "raised",
+			message: "the app stopped",
+		});
+		expect(asked).toEqual(["https://a.example/1"]);
+	});
+
+	test("makes no further call once stopped between calls", async () => {
+		const stop = new AbortController();
+		const asked: string[] = [];
+		const host = fetching(async (url) => {
+			asked.push(url);
+			stop.abort();
+			return "ok";
+		});
+		const source =
+			"def handle(state, event):\n" +
+			"    fetch('https://a.example/1')\n" +
+			"    return {'n': fetch('https://a.example/2')}\n";
+
+		const result = await run(source, FETCH, host, { signal: stop.signal });
+
+		expect(failed(result).message).toBe("the app stopped");
+		expect(asked).toEqual(["https://a.example/1"]);
+	});
+
+	test("calls nothing when stopped before it starts", async () => {
+		const { host, asked } = held();
+		const stop = new AbortController();
+		stop.abort();
+
+		const result = await run(
+			"def handle(state, event):\n    return {'n': fetch('https://a.example')}\n",
+			FETCH,
+			host,
+			{ signal: stop.signal },
+		);
+
+		expect(failed(result).message).toBe("the app stopped");
+		expect(asked).toEqual([]);
+	});
+
+	test("binds keyword arguments by name, as Python does", async () => {
+		const host = new FixtureHost({});
+		const source =
+			"def handle(state, event):\n" +
+			"    write_file('a.txt', content='one')\n" +
+			"    return {'a': read_file(path='a.txt')}\n";
+
+		expect(await run(source, { files: true }, host)).toEqual({ a: "one" });
+	});
+
+	test.each([
+		["read_file()", "read_file() takes 1 arguments: path"],
+		["read_file('a', 'b')", "read_file() takes 1 arguments: path"],
+		["write_file('a.txt')", "write_file() takes 2 arguments: path, content"],
+		[
+			"read_file(name='a.txt')",
+			"read_file() got an unexpected keyword argument 'name'",
+		],
+		[
+			"read_file('a.txt', path='b.txt')",
+			"read_file() got an unexpected keyword argument 'path'",
+		],
+	])("raises TypeError for %s", async (call, message) => {
+		const result = failed(
+			await run(`def handle(state, event):\n    return {'x': ${call}}\n`, {
+				files: true,
+			}),
+		);
+
+		expect(result.message).toBe(`TypeError: ${message}`);
+	});
+
+	test("raises NameError for an undefined name that is only read", async () => {
+		const result = failed(
+			await run("def handle(state, event):\n    return {'x': launcher}\n"),
+		);
+
+		expect(result.message).toContain("NameError");
+	});
+
+	test("starts no host call once the handler's budget is spent", async () => {
+		const host = new FixtureHost({});
+		const source =
+			"def handle(state, event):\n" +
+			"    try:\n" +
+			"        write_file('a.txt', 'x')\n" +
+			"    except TimeoutError as error:\n" +
+			"        return {'late': str(error)}\n";
+
+		const result = await run(source, { files: true }, host, {
+			limits: { calls: HOST_LIMITS.calls, handler: 0 },
+		});
+
+		expect(result).toEqual({ late: "the handler took longer than 0 s" });
+		expect(host.files).toEqual({});
+	});
+
+	test("raises TimeoutError in the handler for a sleep past its budget", async () => {
+		const source =
+			"import time\ndef handle(state, event):\n" +
+			"    try:\n" +
+			"        time.sleep(5)\n" +
+			"    except TimeoutError as error:\n" +
+			"        return {'late': str(error)}\n";
+
+		const result = await run(source, {}, NO_HOST, {
+			limits: { calls: HOST_LIMITS.calls, handler: 0.05 },
+		});
+
+		expect(result).toEqual({ late: "the handler took longer than 0.05 s" });
+	});
+
+	test("sleeps within the handler's budget", async () => {
+		const source =
+			"import time\ndef handle(state, event):\n    time.sleep(0.01)\n    return {'slept': True}\n";
+
+		expect(await run(source)).toEqual({ slept: true });
+	});
+
+	test("stops a sleep once stopped", async () => {
+		const stop = new AbortController();
+		const source =
+			"import time\ndef handle(state, event):\n    time.sleep(5)\n    return state\n";
+
+		const running = run(source, {}, NO_HOST, { signal: stop.signal });
+		setTimeout(() => stop.abort(), 20);
+
+		expect(failed(await running).message).toBe("the app stopped");
+	});
+
+	test("calls a host function through another name, as Python does", async () => {
+		const host = new FixtureHost({ files: { "a.txt": "one" } });
+		const source =
+			"def handle(state, event):\n    read = read_file\n    return {'a': read('a.txt')}\n";
+
+		expect(await run(source, { files: true }, host)).toEqual({ a: "one" });
+	});
+
+	test("lets go of the stop signal once a call times out", async () => {
+		const { host } = held();
+		const stop = new AbortController();
+		const added = vi.spyOn(stop.signal, "addEventListener");
+		const removed = vi.spyOn(stop.signal, "removeEventListener");
+
+		await run(
+			"def handle(state, event):\n    return {'b': fetch('https://a.example')}\n",
+			FETCH,
+			host,
+			{
+				signal: stop.signal,
+				limits: { calls: { ...HOST_LIMITS.calls, fetch: 0.02 }, handler: 10 },
+			},
+		);
+
+		expect(added).toHaveBeenCalledTimes(1);
+		expect(removed).toHaveBeenCalledTimes(1);
+	});
+
+	test("HostError names the Python exception", () => {
+		expect(new HostError("OSError", "x").name).toBe("OSError");
 	});
 });

@@ -20,6 +20,7 @@ import {
 	type State,
 	SURFACE_ID,
 } from "./app";
+import type { Calls } from "./host";
 import { act, HandlerFailed } from "./runtime";
 
 const INPUTS = new Set([
@@ -88,6 +89,7 @@ export async function play(
 	pool: Monty,
 	app: App,
 	script: Step[],
+	host: Calls,
 ): Promise<Played> {
 	const sent: ActionPayload[] = [];
 	const rendering = processor((action) => {
@@ -106,6 +108,7 @@ export async function play(
 				structuredClone(surface.dataModel.get("/")),
 				action.name,
 				action.context as State,
+				host,
 			);
 			if (result instanceof HandlerFailed) return result;
 			rendering.processMessages([

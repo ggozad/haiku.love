@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import type { App } from "@/lib/app";
+import { FixtureHost } from "@/lib/host";
 import { type Driver, Preview } from "./Preview";
 
 const SLOW = "import time\n";
@@ -216,24 +217,31 @@ describe("Preview", () => {
 		expect(failure.closest("details")).toBeNull();
 	});
 
-	test("names the grants the preview lacks", () => {
-		const app = {
-			...INCREMENT,
-			grants: { files: true, fetch: ["https://a.example"], complete: true },
-		};
-		render(<Preview app={app} pool={pool} />);
-
-		expect(
-			screen.getByText(
-				"The preview has no host functions: files, fetch, complete.",
+	test("runs host calls on the host it is given, as the app's grants allow", async () => {
+		const app: App = {
+			...counter(
+				"def handle(state, event):\n    write_file('n.txt', 'one')\n    return {**state, 'count': len(read_file('n.txt'))}\n",
 			),
-		).toBeTruthy();
+			grants: { files: true },
+		};
+		const host = new FixtureHost({});
+		render(<Preview app={app} pool={pool} host={host} />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "Go" }));
+
+		await waitFor(() => expect(state()).toEqual({ count: 3, name: "" }));
+		expect(host.files).toEqual({ "n.txt": "one" });
 	});
 
-	test("says nothing about host functions for an app without grants", () => {
-		render(<Preview app={INCREMENT} pool={pool} />);
+	test("refuses a host call the app is not granted", async () => {
+		const app = counter(
+			"def handle(state, event):\n    return {'x': fetch('https://a.example')}\n",
+		);
+		render(<Preview app={app} pool={pool} />);
 
-		expect(screen.queryByText(/host functions/)).toBeNull();
+		fireEvent.click(await screen.findByRole("button", { name: "Go" }));
+
+		await screen.findByText(/NameError/);
 	});
 });
 

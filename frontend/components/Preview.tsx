@@ -13,6 +13,7 @@ import {
 	type State,
 	SURFACE_ID,
 } from "@/lib/app";
+import { FixtureHost, granted, type Host } from "@/lib/host";
 import { drive, type Played, type Step } from "@/lib/play";
 import { act, HandlerFailed } from "@/lib/runtime";
 
@@ -31,6 +32,8 @@ export type Driver = (
 interface Props {
 	app: App;
 	pool: Monty;
+	/** Where the handlers' host calls go, as the app's grants allow: a host with no fixture when left out. */
+	host?: Host;
 	/** Fold the data model and Reset under a closed "Data" toggle. */
 	folded?: boolean;
 	/** The data to start from, when not the app's initial data. */
@@ -47,6 +50,7 @@ interface Props {
 export function Preview({
 	app,
 	pool,
+	host,
 	folded = false,
 	start,
 	onChange,
@@ -82,6 +86,9 @@ export function Preview({
 	};
 	// A result from an earlier generation, before a reset or unmount, is dropped.
 	const generation = useRef(0);
+	const [hosted] = useState(() => granted(app, host ?? new FixtureHost({})));
+	// Aborts the handler running, at a reset or unmount.
+	const stopping = useRef(new AbortController());
 
 	useEffect(() => {
 		const subscription = surface.dataModel.subscribe("/", () => {
@@ -92,6 +99,7 @@ export function Preview({
 		return () => {
 			subscription.unsubscribe();
 			generation.current += 1;
+			stopping.current.abort();
 		};
 	}, [surface]);
 
@@ -102,6 +110,8 @@ export function Preview({
 			structuredClone(surface.dataModel.get("/")),
 			action.name,
 			action.context as State,
+			hosted,
+			{ signal: stopping.current.signal },
 		);
 
 	const update = (value: State) =>
@@ -161,6 +171,8 @@ export function Preview({
 
 	function reset() {
 		generation.current += 1;
+		stopping.current.abort();
+		stopping.current = new AbortController();
 		rendering.processMessages([
 			message("updateDataModel", {
 				path: "/",
@@ -171,19 +183,8 @@ export function Preview({
 		setBusy(false);
 	}
 
-	const { files, fetch = [], complete } = app.grants ?? {};
-	const missing = [
-		...(files ? ["files"] : []),
-		...(fetch.length > 0 ? ["fetch"] : []),
-		...(complete ? ["complete"] : []),
-	];
 	const screen = (
 		<>
-			{missing.length > 0 && (
-				<p className="text-sm text-amber-700">
-					The preview has no host functions: {missing.join(", ")}.
-				</p>
-			)}
 			<div data-testid="surface" inert={busy}>
 				<MarkdownContext.Provider value={renderMarkdown}>
 					<A2uiSurface surface={surface as never} />

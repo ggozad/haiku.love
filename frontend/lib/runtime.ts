@@ -1,5 +1,26 @@
-import { type Monty, MontyError } from "@pydantic/monty/wasm";
+import {
+	FunctionSnapshot,
+	type Monty,
+	MontyComplete,
+	MontyError,
+	NameLookupSnapshot,
+	type Snapshot,
+} from "@pydantic/monty/wasm";
 import { type App, describe, LIMITS, type State } from "./app";
+import { type Calls, HostError, type HostName, PARAMETERS } from "./host";
+
+/** How long each host call may take, and a handler in all, in seconds. */
+export interface HostLimits {
+	calls: Record<HostName, number>;
+	handler: number;
+}
+
+export const HOST_LIMITS: HostLimits = {
+	calls: { read_file: 5, write_file: 5, fetch: 10, complete: 60 },
+	handler: 90,
+};
+
+class Stopped extends Error {}
 
 export class HandlerFailed {
 	constructor(
@@ -9,29 +30,47 @@ export class HandlerFailed {
 	) {}
 }
 
-/** Run the handler for `name` and return the new state, or why it failed. */
+/**
+ * Run the handler for `name` and return the new state, or why it failed. Its
+ * host calls go to `host`, each within its limit. Once `signal` aborts, the
+ * handler stops and makes no further call.
+ */
 export async function act(
 	pool: Monty,
 	app: App,
 	state: State,
 	name: string,
 	context: State,
+	host: Calls,
+	{
+		signal,
+		limits = HOST_LIMITS,
+	}: { signal?: AbortSignal; limits?: HostLimits } = {},
 ): Promise<State | HandlerFailed> {
 	if (!Object.hasOwn(app.handlers, name)) {
 		return new HandlerFailed(name, "missing", `no handler named '${name}'`);
 	}
+	const ends = Date.now() + limits.handler * 1000;
 	let value: unknown;
 	try {
+		if (signal?.aborted) throw new Stopped();
 		const session = await pool.checkout({ limits: LIMITS });
 		try {
 			await session.feedRun(app.handlers[name]);
-			value = await session.feedRun("handle(state, event)", {
+			let snapshot = await session.feedStart("handle(state, event)", {
 				inputs: { state, event: context },
 			});
+			while (!(snapshot instanceof MontyComplete)) {
+				snapshot = await answer(snapshot, host, limits, ends, signal);
+			}
+			value = snapshot.output;
 		} finally {
 			await session.close();
 		}
 	} catch (error) {
+		if (error instanceof Stopped) {
+			return new HandlerFailed(name, "raised", "the app stopped");
+		}
 		if (!(error instanceof MontyError)) throw error;
 		return new HandlerFailed(name, "raised", describe(error));
 	}
@@ -45,6 +84,97 @@ export async function act(
 			`the new state ${(error as NotJson).message}`,
 		);
 	}
+}
+
+/**
+ * Answers one suspension: a host call with its result or error, a host
+ * function's name as that function, a sleep within the handler's budget,
+ * anything else as `feedRun` does. Nothing starts once the budget is spent,
+ * and a sleep past it raises TimeoutError in the handler.
+ */
+async function answer(
+	snapshot: Exclude<Snapshot, MontyComplete>,
+	host: Calls,
+	limits: HostLimits,
+	ends: number,
+	signal: AbortSignal | undefined,
+): Promise<Snapshot> {
+	if (signal?.aborted) throw new Stopped();
+	const left = (ends - Date.now()) / 1000;
+	const spent = `the handler took longer than ${limits.handler} s`;
+	if (
+		snapshot instanceof NameLookupSnapshot &&
+		Object.hasOwn(PARAMETERS, snapshot.variableName)
+	) {
+		return snapshot.resume(snapshot.variableName);
+	}
+	if (
+		snapshot instanceof FunctionSnapshot &&
+		snapshot.isOsFunction &&
+		snapshot.functionName === "system.sleep"
+	) {
+		const asked = Number(snapshot.args[0]);
+		const slept = Math.max(0, Math.min(asked, left));
+		await within(
+			new Promise((resolve) => setTimeout(resolve, slept * 1000)),
+			slept + 1,
+			spent,
+			signal,
+		);
+		return asked > left
+			? snapshot.resumeError(new HostError("TimeoutError", spent))
+			: snapshot.resume(null);
+	}
+	if (
+		!(snapshot instanceof FunctionSnapshot) ||
+		snapshot.isOsFunction ||
+		!Object.hasOwn(PARAMETERS, snapshot.functionName)
+	) {
+		// Monty answers these at once: undefined names, refused OS calls.
+		return snapshot.resumeAuto();
+	}
+	if (left <= 0) {
+		return snapshot.resumeError(new HostError("TimeoutError", spent));
+	}
+	const name = snapshot.functionName as HostName;
+	const own = limits.calls[name];
+	const [seconds, late] =
+		own <= left ? [own, `${name} took longer than ${own} s`] : [left, spent];
+	let result: unknown;
+	try {
+		const pending = host[name](snapshot.args, snapshot.kwargs);
+		result = await within(pending, seconds, late, signal);
+	} catch (error) {
+		if (error instanceof Stopped) throw error;
+		return snapshot.resumeError(error);
+	}
+	return snapshot.resume(result);
+}
+
+/** The call's outcome, a TimeoutError after `seconds`, or Stopped once `signal` aborts. */
+function within<T>(
+	call: Promise<T>,
+	seconds: number,
+	late: string,
+	signal: AbortSignal | undefined,
+): Promise<T> {
+	return new Promise<T>((resolve, reject) => {
+		const settle = (done: () => void) => {
+			clearTimeout(timer);
+			signal?.removeEventListener("abort", stop);
+			done();
+		};
+		const stop = () => settle(() => reject(new Stopped()));
+		const timer = setTimeout(
+			() => settle(() => reject(new HostError("TimeoutError", late))),
+			Math.max(0, seconds * 1000),
+		);
+		signal?.addEventListener("abort", stop, { once: true });
+		call.then(
+			(value) => settle(() => resolve(value)),
+			(error) => settle(() => reject(error)),
+		);
+	});
 }
 
 class NotJson extends Error {}

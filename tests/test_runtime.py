@@ -113,3 +113,20 @@ async def test_a_new_state_that_is_not_a_json_object_fails(pool: AsyncMonty):
 
         assert isinstance(result, HandlerFailed), value
         assert result.kind == "state", value
+
+
+async def test_a_host_function_is_called_through_another_name(pool: AsyncMonty):
+    app = App(
+        data={},
+        components=[],
+        handlers={
+            "go": "def handle(state, event):\n    read = read_file\n    return {'a': read('a.txt')}\n"
+        },
+        grants=Grants(files=True),
+    )
+
+    result = await act(
+        pool, app, {}, "go", {}, Host(Fixture(files={"a.txt": "one"}), app)
+    )
+
+    assert result == {"a": "one"}

@@ -75,13 +75,19 @@ describe("Workbench", () => {
 		await waitFor(() => expect(state()).toEqual({ count: 1 }));
 	});
 
-	test("names the grants a listed app lacks", async () => {
+	test("runs a listed app's host calls on its fixture", async () => {
 		render(<Workbench apps={APPS} />);
 		await ready();
 
 		open("Test apps", "weather");
+		fireEvent.input(await screen.findByRole("textbox", { name: "" }), {
+			target: { value: "Athens" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Check" }));
 
-		await screen.findByText("The preview has no host functions: fetch.");
+		await waitFor(() =>
+			expect(state()).toEqual({ city: "Athens", report: "Sunny, 24°C" }),
+		);
 	});
 
 	test("opens a pasted app", async () => {

@@ -3,7 +3,8 @@ import { Monty } from "@pydantic/monty/wasm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { parse } from "yaml";
 import type { App, Component } from "./app";
-import { failureText, play, type Step } from "./play";
+import { type Fixture, FixtureHost, granted } from "./host";
+import { failureText, play as playOn, type Step } from "./play";
 import { HandlerFailed } from "./runtime";
 
 const ROOT = new URL("../../", import.meta.url);
@@ -14,8 +15,10 @@ function yaml(path: string) {
 
 interface SharedApp {
 	app: App;
+	fixture?: Fixture;
 	script: Step[];
 	state: Record<string, unknown>;
+	files?: Record<string, string>;
 }
 
 const SHARED = ["counter", "todo", "notes", "weather", "summary", "signup"];
@@ -26,8 +29,13 @@ const SIGNUP = shared("signup").app;
 
 interface Case {
 	id: string;
+	fixture?: Fixture;
 	script: Step[];
-	expect: { state: Record<string, unknown> };
+	expect: {
+		state: Record<string, unknown>;
+		files?: Record<string, string>;
+		prompts?: string[][];
+	};
 }
 
 const CASES: Case[] = yaml("evals/cases.yaml");
@@ -51,6 +59,19 @@ function lookup(state: unknown, pointer: string): unknown {
 	return value;
 }
 
+/** Plays the script on a host with no fixture. */
+function play(pool: Monty, app: App, script: Step[]) {
+	return playOn(pool, app, script, granted(app, new FixtureHost({})));
+}
+
+/** Plays the script on a host with the fixture, as evals/build.py does: the host's files, prompts and refusals with the play. */
+async function playFixed(app: App, script: Step[], fixture: Fixture = {}) {
+	const host = new FixtureHost(fixture);
+	const refused: string[] = [];
+	const played = await playOn(pool, app, script, granted(app, host, refused));
+	return { played, files: host.files, prompts: host.prompts, refused };
+}
+
 let pool: Monty;
 
 beforeAll(async () => {
@@ -63,32 +84,56 @@ afterAll(async () => {
 
 describe("play parity", () => {
 	test.each(SHARED)("plays %s as the Python runtime does", async (name) => {
-		const { app, script, state } = shared(name);
-		if (app.grants) {
-			// Host functions are not in the browser runtime.
-			expect(["notes", "weather", "summary"]).toContain(name);
-			return;
-		}
+		const { app, fixture, script, state, files = {} } = shared(name);
 
-		const played = await play(pool, app, script);
+		const { played, files: written } = await playFixed(app, script, fixture);
 
 		expect(played.failure).toBeUndefined();
 		expect(played.state).toEqual(state);
+		for (const [path, text] of Object.entries(files)) {
+			expect(written[path], path).toBe(text);
+		}
 	});
 
-	test.each(
-		CASES.map((c) => [c.id, c] as const).filter(
-			([id]) => !yaml(`evals/reference/${id}.yaml`).grants,
-		),
-	)("plays the reference app of %s", async (id, c) => {
-		const app = yaml(`evals/reference/${id}.yaml`);
+	test.each(CASES.map((c) => [c.id, c] as const))(
+		"plays the reference app of %s",
+		async (id, c) => {
+			const app = yaml(`evals/reference/${id}.yaml`);
 
-		const played = await play(pool, app, c.script);
+			const { played, files, prompts, refused } = await playFixed(
+				app,
+				c.script,
+				c.fixture,
+			);
 
-		expect(played.failure).toBeUndefined();
-		for (const [pointer, value] of Object.entries(c.expect.state)) {
-			expect(lookup(played.state, pointer), pointer).toEqual(value);
-		}
+			expect(played.failure).toBeUndefined();
+			for (const [pointer, value] of Object.entries(c.expect.state)) {
+				expect(lookup(played.state, pointer), pointer).toEqual(value);
+			}
+			for (const [path, text] of Object.entries(c.expect.files ?? {})) {
+				expect(files[path], path).toBe(text);
+			}
+			if (c.expect.prompts) {
+				expect(prompts).toHaveLength(c.expect.prompts.length);
+				c.expect.prompts.forEach((texts, n) => {
+					for (const text of texts) expect(prompts[n]).toContain(text);
+				});
+			}
+			expect(refused).toEqual([]);
+		},
+	);
+
+	test("records a refused call as the Python runtime does", async () => {
+		const app = { ...shared("weather").app, grants: {} };
+
+		const { played, refused } = await playFixed(
+			app,
+			shared("weather").script,
+			shared("weather").fixture,
+		);
+
+		expect(played.failure).toMatchObject({ kind: "raised" });
+		expect(refused).toEqual(["fetch: not granted"]);
 	});
 });
 

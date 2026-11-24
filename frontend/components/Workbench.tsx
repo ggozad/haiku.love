@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { Listed } from "@/lib/apps";
+import { FixtureHost } from "@/lib/host";
 import { useMonty } from "@/lib/monty";
 import { AppPane, useOpening } from "./AppPane";
 
@@ -10,7 +11,7 @@ const GROUPS = [
 	["test", "Test apps"],
 ] as const;
 
-/** The listed apps and a box for pasting one, and the preview of the app opened. */
+/** The listed apps and a box for pasting one, and the preview of the app opened: a listed app's host answers from its fixture. */
 export function Workbench({ apps }: { apps: Listed[] }) {
 	const pool = useMonty();
 	const [pasted, setPasted] = useState("");
@@ -44,7 +45,14 @@ export function Workbench({ apps }: { apps: Listed[] }) {
 										<button
 											type="button"
 											className="hover:underline"
-											onClick={() => opening.open(sandbox, listed.app)}
+											onClick={() =>
+												opening.open(
+													sandbox,
+													listed.app,
+													undefined,
+													new FixtureHost(listed.fixture),
+												)
+											}
 										>
 											{listed.name}
 										</button>
