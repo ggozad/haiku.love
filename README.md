@@ -40,6 +40,12 @@ host. The name is resolved once and the connection made to that address, and
 each redirect is checked the same way. `complete` asks the model named by
 `app_model` in `haiku.love.yaml`, the chat's model when unset.
 
+An app may carry a start hook, `"hooks": {"start": ...}`: a handler run on
+the initial data each time the app starts from it, in a new preview, after
+Reset and when an exported app loads, with an empty event and the app's
+host functions. Its result is the state the app starts with. A preview that
+reopens with the user's data runs no hook.
+
 The server keeps chat sessions in one SQLite file, `HAIKU_LOVE_SESSIONS`
 (`sessions.db` in the working directory by default): `GET/POST /api/sessions`,
 `GET/PATCH/DELETE /api/sessions/{id}`, and `GET /api/sessions/{id}/app`, which

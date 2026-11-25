@@ -7,6 +7,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import type { App } from "@/lib/app";
 import { FixtureHost } from "@/lib/host";
@@ -278,6 +279,145 @@ describe("Preview", () => {
 		fireEvent.click(await screen.findByRole("button", { name: "Go" }));
 
 		await screen.findByText(/NameError/);
+	});
+});
+
+describe("Preview's start hook", () => {
+	const hooked = (hook: string): App => ({
+		...INCREMENT,
+		grants: { files: true },
+		files: { n: "0" },
+		hooks: { start: hook },
+	});
+	const COUNTING = hooked(
+		`${SLOW}def handle(state, event):\n    time.sleep(0.3)\n    n = int(read_file('n')) + 1\n    write_file('n', str(n))\n    return {**state, 'count': n}\n`,
+	);
+
+	test("starts from the state the hook gives, inert while it runs", async () => {
+		const host = new FixtureHost({});
+		render(<Preview app={COUNTING} pool={pool} host={host} />);
+
+		await waitFor(() =>
+			expect(screen.getByTestId("surface").hasAttribute("inert")).toBe(true),
+		);
+		await waitFor(() => expect(state().count).toBe(1));
+		expect(screen.getByTestId("surface").hasAttribute("inert")).toBe(false);
+	});
+
+	test("runs no hook when it resumes from data it is given", async () => {
+		const host = new FixtureHost({});
+		render(
+			<Preview
+				app={COUNTING}
+				pool={pool}
+				host={host}
+				start={{ count: 7, name: "" }}
+			/>,
+		);
+
+		await new Promise((resolve) => setTimeout(resolve, 600));
+
+		expect(state().count).toBe(7);
+		expect(host.files).toEqual({});
+	});
+
+	test("shows a failing hook and keeps the initial data", async () => {
+		render(
+			<Preview
+				app={hooked("def handle(state, event):\n    return 1 / 0\n")}
+				pool={pool}
+			/>,
+		);
+
+		await screen.findByText(/^hooks\.start: .*ZeroDivisionError/);
+		expect(state()).toEqual({ count: 0, name: "" });
+	});
+
+	test("runs the hook again on reset, and stops the one running", async () => {
+		const host = new FixtureHost({});
+		render(<Preview app={COUNTING} pool={pool} host={host} />);
+		await waitFor(() => expect(state().count).toBe(1));
+
+		fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+
+		await waitFor(() => expect(state().count).toBe(2));
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		expect(host.files).toEqual({ n: "2" });
+	});
+
+	test("stops the hook when the preview goes", async () => {
+		const host = new FixtureHost({});
+		const { unmount } = render(
+			<Preview app={COUNTING} pool={pool} host={host} />,
+		);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		unmount();
+		await new Promise((resolve) => setTimeout(resolve, 600));
+
+		expect(host.files).toEqual({});
+	});
+
+	test("runs the hook once under React's strict mode", async () => {
+		const host = new FixtureHost({});
+		render(
+			<StrictMode>
+				<Preview app={COUNTING} pool={pool} host={host} />
+			</StrictMode>,
+		);
+
+		await waitFor(() => expect(state().count).toBe(1));
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		expect(host.files).toEqual({ n: "1" });
+		expect(screen.getByTestId("surface").hasAttribute("inert")).toBe(false);
+	});
+
+	test("runs the hook once for resets in a row, and stays inert until it ends", async () => {
+		const host = new FixtureHost({});
+		render(<Preview app={COUNTING} pool={pool} host={host} />);
+		const reset = screen.getByRole("button", { name: "Reset" });
+
+		fireEvent.click(reset);
+		fireEvent.click(reset);
+		fireEvent.click(reset);
+
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		expect(screen.getByTestId("surface").hasAttribute("inert")).toBe(true);
+		await waitFor(() => expect(state().count).toBe(1));
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		expect(host.files).toEqual({ n: "1" });
+	});
+
+	test("runs no press queued before a reset", async () => {
+		const host = new FixtureHost({});
+		const app: App = {
+			...counter(
+				`${SLOW}def handle(state, event):\n    time.sleep(0.3)\n    write_file('pressed', 'yes')\n    return state\n`,
+			),
+			grants: { files: true },
+		};
+		render(<Preview app={app} pool={pool} host={host} />);
+		await press();
+		await press();
+
+		fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+		await new Promise((resolve) => setTimeout(resolve, 900));
+
+		expect(host.files).toEqual({});
+	});
+
+	test("runs handlers under React's strict mode", async () => {
+		render(
+			<StrictMode>
+				<Preview app={INCREMENT} pool={pool} />
+			</StrictMode>,
+		);
+
+		await press();
+
+		await waitFor(() => expect(state().count).toBe(1));
 	});
 });
 

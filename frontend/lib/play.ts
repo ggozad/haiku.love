@@ -21,7 +21,7 @@ import {
 	SURFACE_ID,
 } from "./app";
 import type { Calls } from "./host";
-import { act, HandlerFailed } from "./runtime";
+import { act, HandlerFailed, start } from "./runtime";
 
 const INPUTS = new Set([
 	"TextField",
@@ -68,8 +68,9 @@ export interface Rejected {
 
 export type Failure = NotReachable | Rejected | HandlerFailed;
 
-/** The final state, the state after each step that ran, and the failure that stopped it. */
+/** The state it started from, the final state, the state after each step that ran, and the failure that stopped it. */
 export interface Played {
+	start: State;
 	state: State;
 	states: State[];
 	failure?: Failure;
@@ -81,7 +82,8 @@ interface Placed {
 }
 
 /**
- * Play the script through the app's surface, the way a renderer would.
+ * Play the script through the app's surface, the way a renderer would, from
+ * the state its start hook gives.
  *
  * The app must pass `validationErrors()`. Stops at the first step that fails.
  */
@@ -91,11 +93,15 @@ export async function play(
 	script: Step[],
 	host: Calls,
 ): Promise<Played> {
+	const started = await start(pool, app, host);
+	if (started instanceof HandlerFailed) {
+		return { start: app.data, state: app.data, states: [], failure: started };
+	}
 	const sent: ActionPayload[] = [];
 	const rendering = processor((action) => {
 		sent.push(action);
 	});
-	rendering.processMessages(operations(app));
+	rendering.processMessages(operations({ ...app, data: started }));
 	// The app passed validationErrors(), so its surface exists.
 	const surface = rendering.model.getSurface(SURFACE_ID) as SurfaceModel;
 	return drive(app, script, {
@@ -145,6 +151,7 @@ export async function drive(
 	);
 
 	const state = (): State => structuredClone(surface.dataModel.get("/"));
+	const start = state();
 
 	async function take(index: number, step: Step): Promise<Failure | undefined> {
 		const placed = [...walk(root, [])];
@@ -210,10 +217,12 @@ export async function drive(
 			if (!(error instanceof A2uiError)) throw error;
 			failure = { kind: "rejected", step: index, message: error.message };
 		}
-		if (failure !== undefined) return { state: state(), states, failure };
+		if (failure !== undefined) {
+			return { start, state: state(), states, failure };
+		}
 		states.push(state());
 	}
-	return { state: state(), states };
+	return { start, state: state(), states };
 }
 
 /** One line on why the steps stopped. */

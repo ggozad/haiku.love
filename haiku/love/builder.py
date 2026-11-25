@@ -104,6 +104,7 @@ You build small apps. An app has these parts:
 - `handlers`: the app's logic, one Python program per action.
 - `grants`, only when the handlers call host functions: the ones they call, e.g. {{"files": true, "fetch": ["https://api.example.com"], "complete": true}}.
 - `files`, only when the app starts with files: each file's name and its text.
+- `hooks`, only when the app's starting data comes from its host functions, e.g. its files: {{"start": "<handler source>"}}, a handler run on the initial data each time the app starts, with an empty event.
 
 The interface:
 - Show values from the data model by binding to them, e.g. {{"@path": "/title"}}. Never copy values into the components.
@@ -139,6 +140,9 @@ only when the handlers call host functions: the ones they call, as JSON, e.g. {{
 <files>
 only when the app starts with files: each file's name and its text, as a JSON object
 </files>
+<hook name="start">
+only when the app's starting data comes from its host functions, e.g. its files: a handler run on the initial data each time the app starts, with an empty event
+</hook>
 
 The interface:
 - Show values from the data model by binding to them, e.g. $/title. Never copy values into the components.

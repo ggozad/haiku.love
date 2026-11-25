@@ -158,6 +158,22 @@
     state: {/entry: ""}
     files: {journal.txt: "day one\nday two\n"}
 
+- id: diary
+  tier: host
+  description: >-
+    A diary kept in the file diary.txt, which already holds earlier entries,
+    one per line. When the app starts, it shows the whole text of diary.txt
+    at /diary. A text field is bound to /entry, starting empty. A button
+    sends `add`, which adds the entry as a new line at the end of diary.txt,
+    shows the new text at /diary and clears /entry.
+  grants: {files: true}
+  fixture:
+    files: {diary.txt: "day one\n"}
+  script:
+    - {fill: /entry, value: day two}
+  expect:
+    state: {/diary: "day one\n", /entry: day two}
+
 - id: weather
   tier: host
   description: >-

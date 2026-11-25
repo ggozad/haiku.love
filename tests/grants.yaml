@@ -48,7 +48,7 @@ files:
     - ../notes.txt
     - notes txt
     - -notes.txt
-# Grant and file values whose shape is wrong.
+# Grant, file and hook values whose shape is wrong.
 shapes:
   grants:
     - null
@@ -66,3 +66,9 @@ shapes:
     - []
     - {a.txt: 1}
     - {a.txt: null}
+  hooks:
+    - null
+    - []
+    - {open: "def handle(state, event):\n    return state\n"}
+    - {start: 1}
+    - {start: null}

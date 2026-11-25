@@ -348,6 +348,22 @@ async def test_the_instructions_say_what_the_app_on_screen_may_reach(
     ) in seen
 
 
+async def test_the_instructions_say_whether_the_app_has_a_start_hook(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, said = chat_replying("I see.", "I see.")
+    build, _ = builder_replying("tool")
+    hooks = {"start": "def handle(state, event):\n    return state\n"}
+
+    await chat(pool, talk, build, state={"app": {**EXAMPLE, "hooks": hooks}})
+    await chat(pool, talk, build, state={"app": EXAMPLE})
+
+    with_hook, without = instructions(said)
+    assert with_hook is not None and without is not None
+    assert "Its start hook runs each time it starts." in with_hook
+    assert "start hook" not in without
+
+
 async def test_the_instructions_say_nothing_of_grants_for_an_app_without_any(
     pool: AsyncMonty, chat_replying: Any, builder_replying: Any
 ) -> None:

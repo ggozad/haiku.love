@@ -27,9 +27,29 @@ async def act(
         return HandlerFailed(
             handler=name, kind="missing", message=f"no handler named '{name}'"
         )
+    return await run(pool, app.handlers[name], name, state, context, host)
+
+
+async def start(
+    pool: AsyncMonty, app: App, host: Host
+) -> dict[str, Any] | HandlerFailed:
+    """The state the app starts with: its `start` hook run on the initial data, or the initial data."""
+    if "start" not in app.hooks:
+        return app.data
+    return await run(pool, app.hooks["start"], "hooks.start", app.data, {}, host)
+
+
+async def run(
+    pool: AsyncMonty,
+    source: str,
+    name: str,
+    state: dict[str, Any],
+    context: dict[str, Any],
+    host: Host,
+) -> dict[str, Any] | HandlerFailed:
     try:
         async with pool.checkout(limits=LIMITS) as session:
-            await session.feed_run(app.handlers[name])
+            await session.feed_run(source)
             new = await session.feed_run(
                 "handle(state, event)",
                 inputs={"state": state, "event": context},

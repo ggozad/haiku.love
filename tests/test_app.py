@@ -461,6 +461,36 @@ def test_grants_of_the_wrong_shape_are_refused(grants: Any):
         )
 
 
+@pytest.mark.parametrize("hooks", GRANTS["shapes"]["hooks"])
+def test_hooks_of_the_wrong_shape_are_refused(hooks: Any):
+    with pytest.raises(ValidationError):
+        App.model_validate(
+            {"data": {}, "components": [], "handlers": {}, "hooks": hooks}
+        )
+
+
+async def test_a_start_hook_that_does_not_load_is_reported(pool: AsyncMonty):
+    app = App(
+        data={},
+        components=BUTTON,
+        handlers={"go": HANDLE},
+        hooks={"start": "def handle(state)\n"},
+    )
+
+    [error] = await validation_errors(pool, app)
+
+    assert error.startswith("hook 'start': SyntaxError")
+
+
+async def test_a_start_hook_that_loads_is_valid(pool: AsyncMonty):
+    app = App(
+        data={}, components=BUTTON, handlers={"go": HANDLE}, hooks={"start": HANDLE}
+    )
+
+    assert await validation_errors(pool, app) == []
+    assert App(data={}, components=BUTTON, handlers={}).hooks == {}
+
+
 @pytest.mark.parametrize("files", GRANTS["shapes"]["files"])
 def test_files_of_the_wrong_shape_are_refused(files: Any):
     with pytest.raises(ValidationError):

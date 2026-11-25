@@ -223,6 +223,8 @@ async def on_screen(ctx: RunContext[ChatDeps]) -> str:
     data = app["data"] if live["data"] is None else live["data"]
     grants = Grants.model_validate(app.get("grants", {}))
     text = f"The app on screen:\n{outline(app)}{reach(grants)}"
+    if "start" in app.get("hooks", {}):
+        text += "\nIts start hook runs each time it starts."
     if grants.files:
         stored = await ctx.deps.files(ctx.deps.state["files_id"])
         text += listed({**app.get("files", {}), **stored})

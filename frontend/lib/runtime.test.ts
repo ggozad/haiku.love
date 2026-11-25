@@ -2,7 +2,13 @@ import { Monty } from "@pydantic/monty/wasm";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import type { App, Grants } from "./app";
 import { FixtureHost, granted, type Host, HostError } from "./host";
-import { act, HandlerFailed, HOST_LIMITS, type HostLimits } from "./runtime";
+import {
+	act,
+	HandlerFailed,
+	HOST_LIMITS,
+	type HostLimits,
+	start,
+} from "./runtime";
 
 let pool: Monty;
 
@@ -494,5 +500,51 @@ describe("act's host functions", () => {
 
 	test("HostError names the Python exception", () => {
 		expect(new HostError("OSError", "x").name).toBe("OSError");
+	});
+});
+
+describe("start", () => {
+	const starting = (hook?: string): App => ({
+		data: { count: 1 },
+		components: [],
+		handlers: {},
+		grants: { files: true },
+		files: { "log.txt": "one" },
+		...(hook && { hooks: { start: hook } }),
+	});
+	const begin = (app: App, signal?: AbortSignal) =>
+		start(pool, app, granted(app, new FixtureHost({})), { signal });
+
+	test("runs the hook on the initial data with an empty event and the app's host", async () => {
+		const app = starting(
+			"def handle(state, event):\n    return {**state, 'event': event, 'log': read_file('log.txt')}\n",
+		);
+
+		expect(await begin(app)).toEqual({ count: 1, event: {}, log: "one" });
+	});
+
+	test("gives the initial data when the app has no hook", async () => {
+		expect(await begin(starting())).toEqual({ count: 1 });
+	});
+
+	test("names the hook when it fails", async () => {
+		const app = starting("def handle(state, event):\n    return 1\n");
+
+		expect(failed(await begin(app))).toMatchObject({
+			handler: "hooks.start",
+			kind: "state",
+		});
+	});
+
+	test("stops once the signal aborts", async () => {
+		const app = starting(
+			"import time\ndef handle(state, event):\n    time.sleep(5)\n    return state\n",
+		);
+		const stopping = new AbortController();
+
+		const started = begin(app, stopping.signal);
+		setTimeout(() => stopping.abort(), 50);
+
+		expect(failed(await started).message).toBe("the app stopped");
 	});
 });

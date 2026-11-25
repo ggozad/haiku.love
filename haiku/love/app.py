@@ -1,7 +1,7 @@
 import ipaddress
 import re
 from collections.abc import Iterator
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from a2ui.core.basic_catalog import BasicCatalog
@@ -10,7 +10,7 @@ from a2ui.core.processing.message_processor import (
     MessageProcessorOptions,
 )
 from a2ui.core.validation.payload_validator import STRICT_VALIDATION
-from pydantic import BaseModel, ConfigDict, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, StrictStr, WithJsonSchema
 from pydantic_monty import AsyncMonty, MontyError, ResourceLimits
 
 PROTOCOL_VERSION = "1.0"
@@ -38,7 +38,10 @@ class Grants(BaseModel):
 
 
 class App(BaseModel):
-    """An app: its initial data model, one A2UI surface, a Monty handler per action, its grants and starting files."""
+    """An app: its initial data model, one A2UI surface, a Monty handler per action, its grants, starting files and hooks.
+
+    The `start` hook is a handler run on the initial data when the app starts.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -48,6 +51,7 @@ class App(BaseModel):
     # Every field's schema names its type: vLLM's Qwen3 tool-call parser passes an argument without one as a string.
     grants: Annotated[Grants, WithJsonSchema(Grants.model_json_schema())] = Grants()
     files: dict[str, str] = {}
+    hooks: dict[Literal["start"], StrictStr] = {}
 
 
 def origin(url: str) -> str | None:
@@ -161,7 +165,7 @@ def placement_errors(components: list[dict[str, Any]]) -> list[str]:
 
 
 async def validation_errors(pool: AsyncMonty, app: App) -> list[str]:
-    """Why the app cannot run: A2UI errors, components placed more than once, actions with no handler, handlers that do not load, grants and files."""
+    """Why the app cannot run: A2UI errors, components placed more than once, actions with no handler, handlers and hooks that do not load, grants and files."""
     by_id = {c["id"]: c for c in app.components if isinstance(c.get("id"), str)}
     errors = [
         f"A2UI: {line}"
@@ -175,13 +179,15 @@ async def validation_errors(pool: AsyncMonty, app: App) -> list[str]:
         for name in dict.fromkeys(action_names(app.components))
         if name not in app.handlers
     ]
-    for name, source in app.handlers.items():
+    sources = [("handler", name, source) for name, source in app.handlers.items()]
+    sources += [("hook", name, source) for name, source in app.hooks.items()]
+    for kind, name, source in sources:
         try:
             async with pool.checkout(limits=LIMITS) as session:
                 await session.feed_run(source)
                 await session.feed_run("handle")
         except MontyError as error:
-            errors.append(f"handler '{name}': {describe(error)}")
+            errors.append(f"{kind} '{name}': {describe(error)}")
     return errors + grant_errors(app)
 
 

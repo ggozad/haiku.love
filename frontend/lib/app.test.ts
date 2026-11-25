@@ -8,7 +8,7 @@ const APPS = new URL("../../tests/apps/", import.meta.url);
 const GRANTS: {
 	origins: { valid: string[]; invalid: string[] };
 	files: { valid: string[]; invalid: string[] };
-	shapes: { grants: unknown[]; files: unknown[] };
+	shapes: { grants: unknown[]; files: unknown[]; hooks: unknown[] };
 } = parse(readFileSync(new URL("../grants.yaml", APPS), "utf8"));
 
 const BUTTON = [
@@ -268,6 +268,44 @@ describe("validationErrors", () => {
 			expect(errors[0]).toMatch(/^(the app's files|file 'a.txt')/);
 		},
 	);
+
+	test.each(GRANTS.shapes.hooks)(
+		"refuses hooks shaped like %j",
+		async (hooks) => {
+			const errors = await validationErrors(pool, {
+				data: {},
+				components: [],
+				handlers: {},
+				hooks,
+			});
+
+			expect(errors).toHaveLength(1);
+			expect(errors[0]).toMatch(/^the app's hooks/);
+		},
+	);
+
+	test("reports a start hook that does not load", async () => {
+		const errors = await validationErrors(pool, {
+			data: {},
+			components: BUTTON,
+			handlers: { go: HANDLE },
+			hooks: { start: "def handle(state)\n" },
+		});
+
+		expect(errors).toHaveLength(1);
+		expect(errors[0]).toMatch(/^hook 'start': SyntaxError/);
+	});
+
+	test("takes a start hook that loads", async () => {
+		expect(
+			await validationErrors(pool, {
+				data: {},
+				components: BUTTON,
+				handlers: { go: HANDLE },
+				hooks: { start: HANDLE },
+			}),
+		).toEqual([]);
+	});
 
 	test.each(GRANTS.origins.valid)("grants the origin %s", async (url) => {
 		expect(await validationErrors(pool, granting({ fetch: [url] }))).toEqual(

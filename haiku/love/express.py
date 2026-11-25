@@ -1,6 +1,6 @@
 import json
 import re
-from typing import Any
+from typing import Any, Literal
 
 from a2ui.core.schema.v1_0.agent_to_renderer import AgentToRendererMessage
 from a2ui.inference_formats.express import ExpressCompiler, ExpressCompilerError
@@ -24,6 +24,10 @@ HANDLER = re.compile(
     r'^<handler name="([^"]+)">[ \t]*\n(.*?)^</handler>[ \t]*$',
     re.DOTALL | re.MULTILINE,
 )
+HOOK = re.compile(
+    r'^<hook name="([^"]+)">[ \t]*\n(.*?)^</hook>[ \t]*$',
+    re.DOTALL | re.MULTILINE,
+)
 GRANTS = re.compile(
     r"^<grants>[ \t]*\n(.*?)^</grants>[ \t]*$", re.DOTALL | re.MULTILINE
 )
@@ -34,7 +38,7 @@ MESSAGES = TypeAdapter(list[AgentToRendererMessage])
 
 
 def parse_express(text: str) -> App:
-    """An App from a reply with an <a2ui> surface in Express, <data> as JSON, <handler> sections, and optional <grants> and <files> as JSON.
+    """An App from a reply with an <a2ui> surface in Express, <data> as JSON, <handler> sections, an optional <hook name="start">, and optional <grants> and <files> as JSON.
 
     Every problem with the reply raises ModelRetry, so the model hears it.
     """
@@ -52,17 +56,28 @@ def parse_express(text: str) -> App:
         handlers=handlers_of(HANDLER.findall(text)),
         grants=optional(GRANTS.findall(text), "<grants>", GRANTS_JSON, Grants()),
         files=optional(FILES.findall(text), "<files>", FILES_JSON, {}),
+        hooks=hooks_of(HOOK.findall(text)),
     )
 
 
-def handlers_of(sections: list[tuple[str, str]]) -> dict[str, str]:
+def handlers_of(
+    sections: list[tuple[str, str]], kind: str = "handler"
+) -> dict[str, str]:
     handlers: dict[str, str] = {}
     for name, source in sections:
         if name in handlers:
-            raise ModelRetry(f"two handlers named '{name}'")
+            raise ModelRetry(f"two {kind}s named '{name}'")
         # The newline before the closing tag belongs to the format, not the source.
         handlers[name] = source.removesuffix("\n")
     return handlers
+
+
+def hooks_of(sections: list[tuple[str, str]]) -> dict[Literal["start"], str]:
+    hooks = handlers_of(sections, "hook")
+    for name in hooks:
+        if name != "start":
+            raise ModelRetry(f"no hook named '{name}': the one hook is 'start'")
+    return {"start": hooks["start"]} if hooks else {}
 
 
 def optional[T](found: list[str], tag: str, adapter: TypeAdapter[T], absent: T) -> T:
@@ -133,6 +148,10 @@ def to_reply(app: dict[str, Any]) -> str:
         *(
             f'<handler name="{name}">\n{source}\n</handler>'
             for name, source in app["handlers"].items()
+        ),
+        *(
+            f'<hook name="{name}">\n{source}\n</hook>'
+            for name, source in app.get("hooks", {}).items()
         ),
         *(
             [f"<grants>\n{grants.model_dump_json()}\n</grants>"]

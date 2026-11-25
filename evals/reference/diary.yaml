@@ -1,0 +1,43 @@
+data:
+  diary: ''
+  entry: ''
+components:
+- id: root
+  component: Column
+  children:
+  - diary
+  - entry
+  - add
+- id: diary
+  component: Text
+  text:
+    '@path': /diary
+- id: entry
+  component: TextField
+  label: Entry
+  value:
+    '@path': /entry
+- id: add
+  component: Button
+  child: add_label
+  action:
+    event:
+      name: add
+      context:
+        entry:
+          '@path': /entry
+- id: add_label
+  component: Text
+  text: Add
+handlers:
+  add: |
+    def handle(state, event):
+        diary = read_file("diary.txt") + event["entry"] + "\n"
+        write_file("diary.txt", diary)
+        return {**state, "diary": diary, "entry": ""}
+hooks:
+  start: |
+    def handle(state, event):
+        return {**state, "diary": read_file("diary.txt")}
+grants:
+  files: true

@@ -101,6 +101,15 @@ def test_each_handler_section_becomes_a_handler():
             "more than one <files> section",
         ),
         (reply() + "\n<files>\n[1]\n</files>", "the <files> section is not valid"),
+        (
+            reply() + '\n<hook name="open">\nx\n</hook>',
+            "no hook named 'open': the one hook is 'start'",
+        ),
+        (
+            reply()
+            + '\n<hook name="start">\nx\n</hook>\n<hook name="start">\nx\n</hook>',
+            "two hooks named 'start'",
+        ),
     ],
     ids=[
         "no surface",
@@ -118,6 +127,8 @@ def test_each_handler_section_becomes_a_handler():
         "two grants",
         "two files",
         "files not text",
+        "unknown hook",
+        "repeated hook",
     ],
 )
 def test_a_malformed_reply_is_sent_back(text: str, message: str):
@@ -192,6 +203,9 @@ def test_each_prompt_holds_only_its_own_syntax():
     assert "<a2ui>" in EXPRESS_INSTRUCTIONS
     assert "<a2ui>" not in INSTRUCTIONS
     assert to_reply(EXAMPLE) in EXPRESS_INSTRUCTIONS
+    assert '<hook name="start">' in EXPRESS_INSTRUCTIONS
+    assert '"hooks"' not in EXPRESS_INSTRUCTIONS
+    assert "`hooks`" in INSTRUCTIONS
 
 
 def test_a_reply_round_trips_through_to_reply():
@@ -269,6 +283,13 @@ def test_grants_and_files_round_trip():
     }
 
     assert parse_express(to_reply(app)) == App.model_validate(app)
+
+
+def test_a_start_hook_round_trips():
+    app = {**TODO, "hooks": {"start": "def handle(state, event):\n    return state"}}
+
+    assert parse_express(to_reply(app)) == App.model_validate(app)
+    assert "<hook" not in to_reply(TODO)
 
 
 def test_a_file_holding_section_tags_round_trips():

@@ -15,7 +15,7 @@ import {
 } from "@/lib/app";
 import { FixtureHost, granted, type Host } from "@/lib/host";
 import { drive, type Played, type Step } from "@/lib/play";
-import { act, HandlerFailed } from "@/lib/runtime";
+import { act, start as begin, HandlerFailed } from "@/lib/runtime";
 
 const ignore = () => {};
 
@@ -27,7 +27,7 @@ const ignore = () => {};
 export type Driver = (
 	steps: Step[],
 	before: () => Promise<boolean>,
-) => Promise<Played & { start: State }>;
+) => Promise<Played>;
 
 interface Props {
 	app: App;
@@ -36,7 +36,7 @@ interface Props {
 	host?: Host;
 	/** Fold the data model and Reset under a closed "Data" toggle. */
 	folded?: boolean;
-	/** The data to start from, when not the app's initial data. */
+	/** The data the user left the app at: the preview resumes from it and runs no start hook. */
 	start?: State;
 	/** Each change of the data model. */
 	onChange?: (data: State) => void;
@@ -101,12 +101,14 @@ export function Preview({
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the app and its host are fixed for the preview's life
 	useEffect(() => {
+		stopping.current = new AbortController();
 		const subscription = surface.dataModel.subscribe("/", () => {
 			const now = structuredClone(surface.dataModel.get("/"));
 			setState(now);
 			report.current.onChange?.(now);
 		});
-		showFiles();
+		if (start === undefined) starting();
+		else showFiles();
 		return () => {
 			subscription.unsubscribe();
 			generation.current += 1;
@@ -114,7 +116,7 @@ export function Preview({
 		};
 	}, [surface]);
 
-	const handled = (action: ActionPayload) =>
+	const handled = (action: ActionPayload, signal = stopping.current.signal) =>
 		act(
 			pool,
 			app,
@@ -122,7 +124,7 @@ export function Preview({
 			action.name,
 			action.context as State,
 			hosted,
-			{ signal: stopping.current.signal },
+			{ signal },
 		);
 
 	const update = (value: State) =>
@@ -130,18 +132,40 @@ export function Preview({
 			message("updateDataModel", { path: "/", value }),
 		]);
 
-	function run(action: ActionPayload) {
+	/**
+	 * Runs `task` in turn into the data. A reset or unmount after it is
+	 * scheduled drops it, whether it has started or not.
+	 */
+	function inGeneration(
+		task: (signal: AbortSignal) => Promise<State | HandlerFailed>,
+		done: () => void = ignore,
+	) {
+		const current = generation.current;
+		const { signal } = stopping.current;
 		setBusy(true);
 		return inTurn(async () => {
-			const current = generation.current;
-			const result = await handled(action);
 			if (current !== generation.current) return;
-			report.current.onPress?.(action.name, action.context as State);
+			const result = await task(signal);
+			if (current !== generation.current) return;
+			done();
 			if (result instanceof HandlerFailed) setFailure(result);
 			else update(result);
 			showFiles();
 			setBusy(false);
 		});
+	}
+
+	/** Runs the app's start hook into the data, if it has one. */
+	function starting() {
+		if (app.hooks?.start === undefined) showFiles();
+		else inGeneration((signal) => begin(pool, app, hosted, { signal }));
+	}
+
+	function run(action: ActionPayload) {
+		return inGeneration(
+			(signal) => handled(action, signal),
+			() => report.current.onPress?.(action.name, action.context as State),
+		);
 	}
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: one driver per preview
@@ -150,7 +174,6 @@ export function Preview({
 			inTurn(async () => {
 				setBusy(true);
 				setDriving(true);
-				const start = structuredClone(surface.dataModel.get("/"));
 				sent.current = [];
 				try {
 					const played = await drive(
@@ -171,7 +194,7 @@ export function Preview({
 						},
 						before,
 					);
-					return { ...played, start };
+					return played;
 				} finally {
 					sent.current = null;
 					setBusy(false);
@@ -194,6 +217,7 @@ export function Preview({
 		]);
 		setFailure(undefined);
 		setBusy(false);
+		starting();
 	}
 
 	const screen = (

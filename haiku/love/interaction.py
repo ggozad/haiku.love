@@ -17,7 +17,7 @@ from haiku.love.app import (
     processor,
 )
 from haiku.love.host import Host
-from haiku.love.runtime import HandlerFailed, act
+from haiku.love.runtime import HandlerFailed, act, start
 
 INPUTS = {"TextField", "CheckBox", "ChoicePicker", "Slider", "DateTimeInput"}
 
@@ -67,8 +67,9 @@ Failure = NotReachable | HandlerFailed | Rejected
 
 
 class Played(BaseModel):
-    """The final state, the state after each step that ran, and the failure that stopped it."""
+    """The state it started from, the final state, the state after each step that ran, and the failure that stopped it."""
 
+    start: dict[str, Any]
     state: dict[str, Any]
     states: list[dict[str, Any]] = []
     failure: Failure | None = None
@@ -77,12 +78,15 @@ class Played(BaseModel):
 async def play(
     pool: AsyncMonty, app: App, script: Sequence[Step], host: Host
 ) -> Played:
-    """Play the script through the app's surface, the way a renderer would.
+    """Play the script through the app's surface, the way a renderer would, from the state its start hook gives.
 
     The app must pass `validation_errors()`. Stops at the first step that fails.
     """
+    started = await start(pool, app, host)
+    if isinstance(started, HandlerFailed):
+        return Played(start=app.data, state=app.data, failure=started)
     rendering = processor()
-    rendering.process_messages(operations(app))
+    rendering.process_messages(operations(app.model_copy(update={"data": started})))
     surface = rendering.model.get_surface(SURFACE_ID)
     assert surface is not None
     root = NodeResolver(surface, CATALOG).root
@@ -159,9 +163,9 @@ async def play(
         except A2uiError as error:
             failure = Rejected(step=index, message=str(error))
         if failure is not None:
-            return Played(state=state(), states=states, failure=failure)
+            return Played(start=started, state=state(), states=states, failure=failure)
         states.append(state())
-    return Played(state=state(), states=states)
+    return Played(start=started, state=state(), states=states)
 
 
 def walk(node: ComponentNode) -> Iterator[ComponentNode]:

@@ -97,7 +97,7 @@ def counter() -> BuildCase:
 
 def played(state: dict[str, Any]) -> Outcome:
     app = App.model_validate(reference(counter()))
-    return Outcome(app=app, played=Played(state=state))
+    return Outcome(app=app, played=Played(start=state, state=state))
 
 
 def test_a_wrong_value_fails_only_behaves():
@@ -116,7 +116,7 @@ def test_a_missing_file_fails_behaves():
     [notes] = [c for c in load_cases() if c.id == "notes"]
     result = Outcome(
         app=App.model_validate(reference(notes)),
-        played=Played(state={"note": "buy milk"}),
+        played=Played(start={}, state={"note": "buy milk"}),
         files={},
     )
 
@@ -345,7 +345,7 @@ def assistant_case(prompts: list[list[str]] | None) -> BuildCase:
 def prompted(prompts: list[str]) -> Outcome:
     return Outcome(
         app=App.model_validate(reference(counter())),
-        played=Played(state={}),
+        played=Played(start={}, state={}),
         prompts=prompts,
     )
 

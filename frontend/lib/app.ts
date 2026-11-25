@@ -18,13 +18,18 @@ export interface Grants {
 	complete?: boolean;
 }
 
-/** An app: its initial data model, one A2UI surface, a Monty handler per action, its grants and starting files. */
+/**
+ * An app: its initial data model, one A2UI surface, a Monty handler per
+ * action, its grants, starting files and hooks. The `start` hook is a handler
+ * run on the initial data when the app starts.
+ */
 export interface App {
 	data: State;
 	components: Component[];
 	handlers: Record<string, string>;
 	grants?: Grants;
 	files?: Record<string, string>;
+	hooks?: { start?: string };
 }
 
 export const PROTOCOL_VERSION = "1.0";
@@ -113,7 +118,7 @@ export function actionName(component: Component): string | undefined {
 	return event.name;
 }
 
-/** Why the app cannot run: its shape, A2UI errors, components placed more than once, actions with no handler, handlers that do not load, grants and files. */
+/** Why the app cannot run: its shape, A2UI errors, components placed more than once, actions with no handler, handlers and hooks that do not load, grants and files. */
 export async function validationErrors(
 	pool: Monty,
 	value: unknown,
@@ -133,7 +138,11 @@ export async function validationErrors(
 			errors.push(`action '${name}' has no handler`);
 		}
 	}
-	for (const [name, source] of Object.entries(app.handlers)) {
+	const sources = [
+		...Object.entries(app.handlers).map((entry) => ["handler", ...entry]),
+		...Object.entries(app.hooks ?? {}).map((entry) => ["hook", ...entry]),
+	];
+	for (const [kind, name, source] of sources) {
 		try {
 			const session = await pool.checkout({ limits: LIMITS });
 			try {
@@ -144,7 +153,7 @@ export async function validationErrors(
 			}
 		} catch (error) {
 			if (!(error instanceof MontyError)) throw error;
-			errors.push(`handler '${name}': ${describe(error)}`);
+			errors.push(`${kind} '${name}': ${describe(error)}`);
 		}
 	}
 	return [...errors, ...grantErrors(app)];
@@ -172,7 +181,9 @@ function shapeErrors(app: unknown): string[] {
 	if (!isObject(app)) return ["the app is not an object"];
 	const unknown = Object.keys(app).filter(
 		(key) =>
-			!["data", "components", "handlers", "grants", "files"].includes(key),
+			!["data", "components", "handlers", "grants", "files", "hooks"].includes(
+				key,
+			),
 	);
 	if (unknown.length > 0) return [`the app has an unknown key '${unknown[0]}'`];
 	if (!isObject(app.data)) return ["the app's data is not an object"];
@@ -205,6 +216,14 @@ function shapeErrors(app: unknown): string[] {
 		!fetch.every((origin) => typeof origin === "string")
 	) {
 		return ["the app's grants.fetch is not a list of strings"];
+	}
+	const hooks = "hooks" in app ? app.hooks : {};
+	if (!isObject(hooks)) return ["the app's hooks are not an object"];
+	const hook = Object.keys(hooks).find((key) => key !== "start");
+	if (hook !== undefined)
+		return [`the app's hooks have an unknown key '${hook}'`];
+	if ("start" in hooks && typeof hooks.start !== "string") {
+		return ["the app's hooks.start is not a string"];
 	}
 	const files = "files" in app ? app.files : {};
 	if (!isObject(files)) return ["the app's files are not an object"];

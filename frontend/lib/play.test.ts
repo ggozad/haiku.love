@@ -21,7 +21,15 @@ interface SharedApp {
 	files?: Record<string, string>;
 }
 
-const SHARED = ["counter", "todo", "notes", "weather", "summary", "signup"];
+const SHARED = [
+	"counter",
+	"todo",
+	"notes",
+	"weather",
+	"summary",
+	"signup",
+	"log",
+];
 const shared = (name: string): SharedApp => yaml(`tests/apps/${name}.yaml`);
 const COUNTER = shared("counter").app;
 const TODO = shared("todo").app;
@@ -138,6 +146,33 @@ describe("play parity", () => {
 });
 
 describe("play", () => {
+	test("starts from the state the start hook gives", async () => {
+		const { app } = shared("log");
+
+		const { played } = await playFixed(app, [
+			{ fill: "/entry", value: "second" },
+		]);
+
+		expect(played.start).toEqual({ entry: "", log: "first\n" });
+		expect(played.state).toEqual({ entry: "second", log: "first\n" });
+	});
+
+	test("fails before any step when the start hook fails", async () => {
+		const app: App = {
+			...COUNTER,
+			hooks: { start: "def handle(state, event):\n    return 1 / 0\n" },
+		};
+
+		const played = await play(pool, app, [{ press: "increment" }]);
+
+		expect(played.failure).toMatchObject({ handler: "hooks.start" });
+		expect(played).toMatchObject({
+			start: { count: 0 },
+			state: { count: 0 },
+			states: [],
+		});
+	});
+
 	test("does not reach a press without a button", async () => {
 		const played = await play(pool, COUNTER, [{ press: "reset" }]);
 

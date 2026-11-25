@@ -2,7 +2,7 @@ from pydantic_monty import AsyncMonty
 
 from haiku.love.app import App, Grants
 from haiku.love.host import Fixture, Host
-from haiku.love.runtime import HandlerFailed, act
+from haiku.love.runtime import HandlerFailed, act, start
 
 
 def app_with(source: str) -> App:
@@ -130,3 +130,53 @@ async def test_a_host_function_is_called_through_another_name(pool: AsyncMonty):
     )
 
     assert result == {"a": "one"}
+
+
+async def test_start_runs_the_hook_on_the_initial_data_with_an_empty_event(
+    pool: AsyncMonty,
+):
+    app = App(
+        data={"count": 1},
+        components=[],
+        handlers={},
+        hooks={
+            "start": "def handle(state, event):\n    return {**state, 'event': event}\n"
+        },
+    )
+
+    assert await start(pool, app, Host(Fixture(), app)) == {"count": 1, "event": {}}
+
+
+async def test_start_without_a_hook_gives_the_initial_data(pool: AsyncMonty):
+    app = App(data={"count": 1}, components=[], handlers={})
+
+    assert await start(pool, app, Host(Fixture(), app)) == {"count": 1}
+
+
+async def test_a_start_hook_reads_the_apps_files(pool: AsyncMonty):
+    app = App(
+        data={},
+        components=[],
+        handlers={},
+        grants=Grants(files=True),
+        files={"log.txt": "one"},
+        hooks={
+            "start": "def handle(state, event):\n    return {'log': read_file('log.txt')}\n"
+        },
+    )
+
+    assert await start(pool, app, Host(Fixture(), app)) == {"log": "one"}
+
+
+async def test_a_start_hook_that_fails_names_the_hook(pool: AsyncMonty):
+    app = App(
+        data={},
+        components=[],
+        handlers={},
+        hooks={"start": "def handle(state, event):\n    return 1\n"},
+    )
+
+    failed = await start(pool, app, Host(Fixture(), app))
+
+    assert isinstance(failed, HandlerFailed)
+    assert (failed.handler, failed.kind) == ("hooks.start", "state")

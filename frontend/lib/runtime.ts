@@ -20,6 +20,12 @@ export const HOST_LIMITS: HostLimits = {
 	handler: 90,
 };
 
+/** Where a stop comes from, and the limits of the host calls. */
+export interface RunOptions {
+	signal?: AbortSignal;
+	limits?: HostLimits;
+}
+
 class Stopped extends Error {}
 
 export class HandlerFailed {
@@ -42,21 +48,42 @@ export async function act(
 	name: string,
 	context: State,
 	host: Calls,
-	{
-		signal,
-		limits = HOST_LIMITS,
-	}: { signal?: AbortSignal; limits?: HostLimits } = {},
+	options: RunOptions = {},
 ): Promise<State | HandlerFailed> {
 	if (!Object.hasOwn(app.handlers, name)) {
 		return new HandlerFailed(name, "missing", `no handler named '${name}'`);
 	}
+	return run(pool, app.handlers[name], name, state, context, host, options);
+}
+
+/** The state the app starts with: its `start` hook run on the initial data, or the initial data. */
+export async function start(
+	pool: Monty,
+	app: App,
+	host: Calls,
+	options: RunOptions = {},
+): Promise<State | HandlerFailed> {
+	const hook = app.hooks?.start;
+	if (hook === undefined) return app.data;
+	return run(pool, hook, "hooks.start", app.data, {}, host, options);
+}
+
+async function run(
+	pool: Monty,
+	source: string,
+	name: string,
+	state: State,
+	context: State,
+	host: Calls,
+	{ signal, limits = HOST_LIMITS }: RunOptions,
+): Promise<State | HandlerFailed> {
 	const ends = Date.now() + limits.handler * 1000;
 	let value: unknown;
 	try {
 		if (signal?.aborted) throw new Stopped();
 		const session = await pool.checkout({ limits: LIMITS });
 		try {
-			await session.feedRun(app.handlers[name]);
+			await session.feedRun(source);
 			let snapshot = await session.feedStart("handle(state, event)", {
 				inputs: { state, event: context },
 			});

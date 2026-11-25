@@ -365,3 +365,27 @@ async def test_a_press_within_a_card(pool: AsyncMonty):
     )
 
     assert played.failure is None
+
+
+async def test_play_starts_from_the_start_hooks_state(pool: AsyncMonty):
+    app, host = loaded(yaml.safe_load((APPS / "log.yaml").read_text()))
+
+    played = await play(pool, app, [Fill(fill="/entry", value="second")], host)
+
+    assert played.start == {"entry": "", "log": "first\n"}
+    assert played.state == {"entry": "second", "log": "first\n"}
+
+
+async def test_a_failing_start_hook_fails_the_run_before_any_step(pool: AsyncMonty):
+    app, host = loaded(COUNTER)
+    app.hooks = {"start": "def handle(state, event):\n    return 1 / 0\n"}
+
+    played = await play(pool, app, [Press(press="increment")], host)
+
+    assert isinstance(played.failure, HandlerFailed)
+    assert played.failure.handler == "hooks.start"
+    assert (played.start, played.state, played.states) == (
+        {"count": 0},
+        {"count": 0},
+        [],
+    )

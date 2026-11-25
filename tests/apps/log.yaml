@@ -1,0 +1,28 @@
+app:
+  data: {entry: "", log: ""}
+  components:
+    - {id: root, component: Column, children: [entry, add, log]}
+    - {id: entry, component: TextField, label: Entry, value: {"@path": /entry}}
+    - {id: add_label, component: Text, text: Add}
+    - id: add
+      component: Button
+      child: add_label
+      action: {event: {name: add, context: {entry: {"@path": /entry}}}}
+    - {id: log, component: Text, text: {"@path": /log}}
+  handlers:
+    add: |
+      def handle(state, event):
+          log = read_file("log.txt") + event["entry"] + "\n"
+          write_file("log.txt", log)
+          return {**state, "entry": "", "log": log}
+  hooks:
+    start: |
+      def handle(state, event):
+          return {**state, "log": read_file("log.txt")}
+  grants: {files: true}
+  files: {log.txt: "first\n"}
+script:
+  - {fill: /entry, value: second}
+  - {press: add}
+state: {entry: "", log: "first\nsecond\n"}
+files: {log.txt: "first\nsecond\n"}
