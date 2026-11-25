@@ -75,15 +75,8 @@ EXAMPLE = {
 }
 
 
-def catalog_guidelines(instructions: str) -> str:
-    """The catalog's own instructions without their examples, which use A2UI's message format."""
-    return instructions.split("## Examples")[0].rstrip()
-
-
 def catalog_for_prompt() -> str:
-    catalog = CATALOG.to_json()
-    catalog["instructions"] = catalog_guidelines(catalog["instructions"])
-    return json.dumps(catalog)
+    return json.dumps(CATALOG.to_json())
 
 
 PLACEMENT = """\
@@ -218,6 +211,9 @@ def prompt(description: str, grants: Grants) -> str:
     if grants.files:
         offered.append(
             f'- {SIGNATURES["read_file"]}, {SIGNATURES["write_file"]}, and {SIGNATURES["list_files"]}. Declare "files": true.'
+        )
+        offered.append(
+            "- A FileUpload lets the user give the app a text file: it stores the file under its name, writes the name to the path its value is bound to, and sends its action, whose handler reads the file with read_file. A FileDownload saves the app's file it names to the user's computer."
         )
     if grants.fetch:
         where = (

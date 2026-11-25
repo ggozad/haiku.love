@@ -191,6 +191,35 @@
     state: {/names: [a.txt, b.txt, c.txt]}
     files: {c.txt: ""}
 
+- id: summarizer
+  tier: host
+  description: >-
+    Summarizes a text file the user uploads. A FileUpload bound to /file,
+    starting empty, sends `summarize`, which asks the language model to
+    summarize the uploaded file's text and stores the reply at /summary.
+  grants: {files: true, complete: true}
+  fixture:
+    completions: [A short summary.]
+  script:
+    - {upload: /file, name: report.txt, content: "The long report on the river."}
+  expect:
+    state: {/summary: A short summary.}
+    prompts: [[The long report on the river.]]
+
+- id: uploads
+  tier: host
+  description: >-
+    Collects the user's text files. A FileUpload bound to /file, starting
+    empty, sends `uploaded`, which stores the names of all the app's files,
+    sorted, as a list at /names. /names starts as [].
+  grants: {files: true}
+  script:
+    - {upload: /file, name: b.txt, content: two}
+    - {upload: /file, name: a.txt, content: one}
+  expect:
+    state: {/names: [a.txt, b.txt]}
+    files: {a.txt: one, b.txt: two}
+
 - id: weather
   tier: host
   description: >-

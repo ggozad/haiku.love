@@ -185,7 +185,7 @@ async function answer(
 }
 
 /** The call's outcome, a TimeoutError after `seconds`, or Stopped once `signal` aborts. */
-function within<T>(
+export function within<T>(
 	call: Promise<T>,
 	seconds: number,
 	late: string,

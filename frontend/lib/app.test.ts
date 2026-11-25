@@ -2,12 +2,20 @@ import { readdirSync, readFileSync } from "node:fs";
 import { Monty } from "@pydantic/monty/wasm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { parse } from "yaml";
-import { type App, MAX_FILE_BYTES, origin, validationErrors } from "./app";
+import {
+	type App,
+	CATALOG_ID,
+	fileName,
+	MAX_FILE_BYTES,
+	origin,
+	validationErrors,
+} from "./app";
 
 const APPS = new URL("../../tests/apps/", import.meta.url);
 const GRANTS: {
 	origins: { valid: string[]; invalid: string[] };
 	files: { valid: string[]; invalid: string[] };
+	uploads: [string, string][];
 	shapes: { grants: unknown[]; files: unknown[]; hooks: unknown[] };
 } = parse(readFileSync(new URL("../grants.yaml", APPS), "utf8"));
 
@@ -363,5 +371,77 @@ describe("origin", () => {
 		"/a",
 	])("finds no http origin in %s", (url) => {
 		expect(origin(url)).toBeUndefined();
+	});
+});
+
+describe("fileName", () => {
+	test.each(GRANTS.uploads)(
+		"stores an upload named %j as %j",
+		(uploaded, stored) => {
+			expect(fileName(uploaded)).toBe(stored);
+		},
+	);
+});
+
+describe("the file components", () => {
+	const FILES = [
+		{ id: "root", component: "Column", children: ["up", "down"] },
+		{
+			id: "up",
+			component: "FileUpload",
+			label: "Upload",
+			value: { "@path": "/file" },
+			action: { event: { name: "go" } },
+		},
+		{ id: "down", component: "FileDownload", label: "Save", file: "a.txt" },
+	];
+	const app = (grants: App["grants"]): App => ({
+		data: { file: "" },
+		components: FILES,
+		handlers: { go: HANDLE },
+		grants,
+	});
+
+	test("are in the app's catalog, under the id app.py gives it", async () => {
+		expect(CATALOG_ID).toBe("https://haiku.love/catalogs/app/v1/catalog.json");
+		expect(await validationErrors(pool, app({ files: true }))).toEqual([]);
+	});
+
+	test("send an upload's action to a handler", async () => {
+		const local = {
+			functionCall: { call: "formatString", args: { value: "x" } },
+		};
+		const errors = await validationErrors(pool, {
+			...app({ files: true }),
+			components: FILES.map((c) =>
+				c.id === "up" ? { ...c, action: local } : c,
+			),
+			handlers: {},
+		});
+
+		expect(errors).toEqual([
+			"component 'up': a FileUpload's action sends an event to a handler",
+		]);
+	});
+
+	test("bind an upload's value to a path", async () => {
+		const literal = FILES.map((c) =>
+			c.id === "up" ? { ...c, value: "a.txt" } : c,
+		);
+		const errors = await validationErrors(pool, {
+			...app({ files: true }),
+			components: literal,
+		});
+
+		expect(errors).toEqual([
+			"component 'up': a FileUpload's value binds the path its file's name is written to",
+		]);
+	});
+
+	test("need the files grant", async () => {
+		expect(await validationErrors(pool, app({}))).toEqual([
+			"component 'up': a FileUpload needs the files grant",
+			"component 'down': a FileDownload needs the files grant",
+		]);
 	});
 });

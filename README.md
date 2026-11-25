@@ -47,6 +47,14 @@ Reset and when an exported app loads, with an empty event and the app's
 host functions. Its result is the state the app starts with. A preview that
 reopens with the user's data runs no hook.
 
+An app granted files can take a text file from the user and give one back.
+A `FileUpload` stores the chosen file, UTF-8 text of at most 64 KiB, under
+its name with each character outside letters, digits, `.`, `_` and `-` made
+`_`, replacing a file of that name. It writes the stored name to the path its
+`value` is bound to and sends its action. A `FileDownload` saves the app's
+file named by its `file`. A script or `use_app` uploads with
+`{"upload": "/file", "name": "notes.txt", "content": "..."}`.
+
 The server keeps chat sessions in one SQLite file, `HAIKU_LOVE_SESSIONS`
 (`sessions.db` in the working directory by default): `GET/POST /api/sessions`,
 `GET/PATCH/DELETE /api/sessions/{id}`, and `GET /api/sessions/{id}/app`, which

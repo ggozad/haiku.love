@@ -5,9 +5,17 @@ import pytest
 import yaml
 from pydantic_monty import AsyncMonty
 
-from haiku.love.app import App
+from haiku.love.app import MAX_FILE_BYTES, App
 from haiku.love.host import Fixture, Host
-from haiku.love.interaction import Fill, NotReachable, Press, Rejected, Script, play
+from haiku.love.interaction import (
+    Fill,
+    NotReachable,
+    Press,
+    Rejected,
+    Script,
+    Upload,
+    play,
+)
 from haiku.love.runtime import HandlerFailed
 
 APPS = Path(__file__).parent / "apps"
@@ -388,4 +396,59 @@ async def test_a_failing_start_hook_fails_the_run_before_any_step(pool: AsyncMon
         {"count": 0},
         {"count": 0},
         [],
+    )
+
+
+UPLOAD = yaml.safe_load((APPS / "upload.yaml").read_text())
+
+
+async def test_an_upload_stores_the_file_and_runs_the_uploads_action(
+    pool: AsyncMonty,
+):
+    app, host = loaded(UPLOAD)
+
+    played = await play(
+        pool, app, [Upload(upload="/file", name="a.txt", content="text")], host
+    )
+
+    assert played.failure is None
+    assert played.state == {"file": "a.txt", "summary": "A short text."}
+    assert host.prompts == ["Summarize: text"]
+
+
+async def test_an_upload_without_a_file_upload_bound_there_is_not_reachable(
+    pool: AsyncMonty,
+):
+    app, host = loaded(UPLOAD)
+
+    played = await play(
+        pool, app, [Upload(upload="/other", name="a.txt", content="x")], host
+    )
+
+    assert played.failure == NotReachable(
+        step=0, message="no FileUpload is bound to '/other'"
+    )
+
+
+async def test_an_upload_over_the_size_limit_stores_nothing(pool: AsyncMonty):
+    app, host = loaded(UPLOAD)
+    content = "x" * (MAX_FILE_BYTES + 1)
+
+    played = await play(
+        pool, app, [Upload(upload="/file", name="a.txt", content=content)], host
+    )
+
+    assert played.failure == Rejected(
+        step=0, message=f"the file is over {MAX_FILE_BYTES} bytes"
+    )
+    assert (host.files, host.prompts) == ({}, [])
+
+
+async def test_a_press_reaches_buttons_only(pool: AsyncMonty):
+    app, host = loaded(UPLOAD)
+
+    played = await play(pool, app, [Press(press="summarize", item=1)], host)
+
+    assert played.failure == NotReachable(
+        step=0, message="'summarize' is sent by 1 component, not 2"
     )

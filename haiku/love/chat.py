@@ -35,7 +35,7 @@ You help the user make a small app that runs in their browser. Know what an app 
 
 - Its screen is made only of these components: {COMPONENTS}. Rows, columns, lists, cards, tabs and modals lay it out. There are no colors, fonts, shadows, gradients, animations or other styles beyond what the components offer.
 - Its logic is Python that runs when the user presses a button, and changes the app's data. Nothing runs on a timer, a key press, hover or while typing, and there is no drag and drop.
-- It has no JavaScript. It can fetch text from web addresses, ask a language model, and keep text files, which stay through every change to the app and go when the user starts over.
+- It has no JavaScript. It can fetch text from web addresses, ask a language model, and keep text files, which stay through every change to the app and go when the user starts over. With FileUpload and FileDownload it can take a text file from the user and give one back.
 
 How to work:
 - The session has one app. change_app changes it, and the first change makes it.
@@ -276,7 +276,7 @@ async def use_app(ctx: RunContext[ChatDeps], steps: list[Step]) -> str:
     """Do steps in the app on the user's screen, as the user would, and see the data after each. The user sees them, and their data changes.
 
     Args:
-        steps: In order. A fill types a value into the input bound to a data path, e.g. {"fill": "/draft", "value": "milk"}. A press presses the button that sends an action, e.g. {"press": "add"}; "item" picks the n-th such button, from 0, or from the end when negative.
+        steps: In order. A fill types a value into the input bound to a data path, e.g. {"fill": "/draft", "value": "milk"}. A press presses the button that sends an action, e.g. {"press": "add"}; "item" picks the n-th such button, from 0, or from the end when negative. An upload stores a text file through the FileUpload bound to a data path and runs its action, e.g. {"upload": "/file", "name": "notes.txt", "content": "..."}.
     """
     app = ctx.deps.state.get("app")
     if app is None:

@@ -1,0 +1,30 @@
+app:
+  data: {file: "", summary: ""}
+  components:
+    - {id: root, component: Column, children: [upload, summarize, summary, save]}
+    - id: upload
+      component: FileUpload
+      label: Upload a text
+      value: {"@path": /file}
+      action: {event: {name: summarize, context: {file: {"@path": /file}}}}
+    - {id: summarize_label, component: Text, text: Summarize again}
+    - id: summarize
+      component: Button
+      child: summarize_label
+      action: {event: {name: summarize, context: {file: {"@path": /file}}}}
+    - {id: summary, component: Text, text: {"@path": /summary}}
+    - {id: save, component: FileDownload, label: Save the summary, file: summary.txt}
+  handlers:
+    summarize: |
+      def handle(state, event):
+          summary = complete("Summarize: " + read_file(event["file"]))
+          write_file("summary.txt", summary)
+          return {**state, "summary": summary}
+  grants: {files: true, complete: true}
+fixture:
+  completions: [A short text., Still short.]
+script:
+  - {upload: /file, name: my notes.txt, content: "A long text."}
+  - {press: summarize}
+state: {file: my_notes.txt, summary: Still short.}
+files: {my_notes.txt: "A long text.", summary.txt: Still short.}

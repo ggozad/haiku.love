@@ -5,8 +5,10 @@ import {
 	STRICT_VALIDATION,
 } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
+import { ActionSchema, DynamicStringSchema } from "@a2ui/web_core/v1_0";
 import { getComponentReferences } from "@a2ui/web_core/validating";
 import { type Monty, MontyError } from "@pydantic/monty/wasm";
+import { z } from "zod";
 
 export type State = Record<string, unknown>;
 export type Component = Record<string, unknown>;
@@ -33,8 +35,38 @@ export interface App {
 }
 
 export const PROTOCOL_VERSION = "1.0";
-export const CATALOG_ID =
-	"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
+export const CATALOG_ID = "https://haiku.love/catalogs/app/v1/catalog.json";
+
+/** A button that stores the user's text file under its name, writes the name to `value`'s path and sends `action`. */
+export const FileUploadApi = {
+	name: "FileUpload",
+	schema: z
+		.object({
+			label: DynamicStringSchema,
+			value: DynamicStringSchema,
+			action: ActionSchema,
+		})
+		.strict(),
+};
+
+/** A button that saves the app's file named `file` to the user's computer. */
+export const FileDownloadApi = {
+	name: "FileDownload",
+	schema: z
+		.object({ label: DynamicStringSchema, file: DynamicStringSchema })
+		.strict(),
+};
+
+/** The basic catalog with the file components, as `CATALOG` in app.py. */
+export const CATALOG = basicCatalog.derive({
+	catalogId: CATALOG_ID,
+	components: [
+		...basicCatalog.components.values(),
+		FileUploadApi,
+		FileDownloadApi,
+	] as never,
+});
+const FILE_COMPONENTS = new Set([FileUploadApi.name, FileDownloadApi.name]);
 export const SURFACE_ID = "app";
 /** The limits of `LIMITS` in haiku/love/app.py. */
 export const LIMITS = { maxFeedDurationSecs: 2, maxMemory: 64 * 1024 * 1024 };
@@ -42,6 +74,15 @@ export const LIMITS = { maxFeedDurationSecs: 2, maxMemory: 64 * 1024 * 1024 };
 const ORIGIN =
 	/^https?:\/\/([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*|\[[0-9a-f:]+\])(:[1-9][0-9]{0,4})?$/;
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+/** The plain file name an uploaded file is stored under, as `file_name` in app.py. */
+export function fileName(uploaded: string): string {
+	const name = uploaded
+		.replace(/[^A-Za-z0-9._-]/gu, "_")
+		.replace(/^[^A-Za-z0-9]+/, "")
+		.slice(0, 100);
+	return name || "file";
+}
 export const MAX_FILE_BYTES = 64 * 1024;
 
 /** A URL's origin, scheme://host[:port] without a default port, or undefined when it has no http or https one. */
@@ -62,7 +103,7 @@ export function origin(url: string): string | undefined {
 	return parsed.origin;
 }
 
-/** Origins that are not origins, file names that are not plain, files over the size limit. */
+/** Origins that are not origins, file names that are not plain, files over the size limit, file components without the files grant. */
 function grantErrors(app: App): string[] {
 	const errors = (app.grants?.fetch ?? [])
 		.filter((url) => !ORIGIN.test(url) || origin(url) !== url)
@@ -77,6 +118,27 @@ function grantErrors(app: App): string[] {
 			);
 		} else if (new TextEncoder().encode(text).length > MAX_FILE_BYTES) {
 			errors.push(`file '${name}' is over ${MAX_FILE_BYTES} bytes`);
+		}
+	}
+	for (const upload of app.components) {
+		if (upload.component !== FileUploadApi.name) continue;
+		const { id, value } = upload;
+		if (!isObject(value) || typeof value["@path"] !== "string") {
+			errors.push(
+				`component '${id}': a FileUpload's value binds the path its file's name is written to`,
+			);
+		}
+		if (actionName(upload) === undefined) {
+			errors.push(
+				`component '${id}': a FileUpload's action sends an event to a handler`,
+			);
+		}
+	}
+	if (!app.grants?.files) {
+		for (const { id, component } of app.components) {
+			if (FILE_COMPONENTS.has(component as string)) {
+				errors.push(`component '${id}': a ${component} needs the files grant`);
+			}
 		}
 	}
 	return errors;
@@ -102,8 +164,9 @@ export function operations(app: App) {
 	];
 }
 
-export function processor(listener?: ActionListener) {
-	return new MessageProcessor([basicCatalog], listener, {
+/** A processor for the app's surface, on `catalog`: the app's catalog, or one with the same id that renders it. */
+export function processor(listener?: ActionListener, catalog = CATALOG) {
+	return new MessageProcessor([catalog], listener, {
 		validationConfig: STRICT_VALIDATION,
 		version: "v1.0",
 	});
@@ -163,7 +226,7 @@ export async function validationErrors(
 function placementErrors(components: Component[]): string[] {
 	const places = new Map<string, string[]>();
 	for (const component of components) {
-		for (const [ref, path] of getComponentReferences(component, basicCatalog)) {
+		for (const [ref, path] of getComponentReferences(component, CATALOG)) {
 			places.set(ref, [...(places.get(ref) ?? []), `${component.id}.${path}`]);
 		}
 	}

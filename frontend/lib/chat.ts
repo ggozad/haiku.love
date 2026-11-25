@@ -70,7 +70,10 @@ export function activitySummary(steps: Step[]): string {
 	return changed ? `${changed}, used it${times}` : `Used the app${times}`;
 }
 
-type AppStep = { fill: string; value: unknown } | { press: string };
+type AppStep =
+	| { fill: string; value: unknown }
+	| { press: string }
+	| { upload: string; name: string };
 
 /** What a call asked for: a change's request, a use's steps, or the raw arguments while they still stream. */
 export function callDescription(call: ToolCall): string {
@@ -80,7 +83,9 @@ export function callDescription(call: ToolCall): string {
 		const steps = (args.steps as AppStep[]).map((step) =>
 			"press" in step
 				? `press ${step.press}`
-				: `fill ${step.fill} with ${JSON.stringify(step.value)}`,
+				: "upload" in step
+					? `upload ${step.name} to ${step.upload}`
+					: `fill ${step.fill} with ${JSON.stringify(step.value)}`,
 		);
 		const text = steps.join(", ");
 		return text.charAt(0).toUpperCase() + text.slice(1);

@@ -31,6 +31,7 @@ from haiku.love.chat import (
     Commands,
     chat_agent,
     outline,
+    use_app,
 )
 from haiku.love.express import to_reply
 
@@ -768,3 +769,9 @@ def test_the_instructions_state_what_an_app_can_reach() -> None:
         "It can fetch text from web addresses, ask a language model, and keep text files"
         in INSTRUCTIONS
     )
+    assert "FileUpload" in INSTRUCTIONS
+    assert "take a text file from the user and give one back" in INSTRUCTIONS
+
+
+def test_use_app_can_upload() -> None:
+    assert '{"upload": "/file"' in (use_app.__doc__ or "")

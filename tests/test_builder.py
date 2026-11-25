@@ -19,7 +19,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_monty import AsyncMonty
 
-from haiku.love.app import App, Grants, validation_errors
+from haiku.love.app import App, Grants, catalog_guidelines, validation_errors
 from haiku.love.builder import (
     ANY_ORIGIN,
     EXAMPLE,
@@ -27,7 +27,6 @@ from haiku.love.builder import (
     INSTRUCTIONS,
     build,
     builder,
-    catalog_guidelines,
     chat_model,
     prompt,
 )
@@ -169,6 +168,7 @@ async def test_the_prompt_carries_the_description_and_what_may_be_granted(
     assert "read_file(path: str) -> str" in prompt
     assert "write_file(path: str, content: str) -> None" in prompt
     assert "list_files() -> list[str]" in prompt
+    assert "A FileUpload lets the user give the app a text file" in prompt
     assert '"files": true' in prompt
     assert "fetch(url: str) -> str" in prompt
     assert "https://a.example, https://b.example" in prompt

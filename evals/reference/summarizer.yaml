@@ -1,0 +1,32 @@
+data:
+  file: ''
+  summary: ''
+components:
+- id: root
+  component: Column
+  children:
+  - upload
+  - summary
+- id: upload
+  component: FileUpload
+  label: Upload a text file
+  value:
+    '@path': /file
+  action:
+    event:
+      name: summarize
+      context:
+        file:
+          '@path': /file
+- id: summary
+  component: Text
+  text:
+    '@path': /summary
+handlers:
+  summarize: |
+    def handle(state, event):
+        summary = complete("Summarize this text:\n" + read_file(event["file"]))
+        return {**state, "summary": summary}
+grants:
+  files: true
+  complete: true

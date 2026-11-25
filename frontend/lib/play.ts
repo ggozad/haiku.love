@@ -9,11 +9,12 @@ import {
 	type ResolvedBinding,
 	type SurfaceModel,
 } from "@a2ui/web_core";
-import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import type { Monty } from "@pydantic/monty/wasm";
 import {
 	type App,
 	actionName,
+	fileName,
+	MAX_FILE_BYTES,
 	message,
 	operations,
 	processor,
@@ -51,7 +52,14 @@ export interface Press {
 	disabled?: boolean;
 }
 
-export type Step = Fill | Press;
+/** Upload a text file named `name` through the FileUpload bound to the data path `upload`. */
+export interface Upload {
+	upload: string;
+	name: string;
+	content: string;
+}
+
+export type Step = Fill | Press | Upload;
 
 export interface NotReachable {
 	kind: "unreachable";
@@ -107,6 +115,14 @@ export async function play(
 	return drive(app, script, {
 		surface,
 		sent,
+		async store(name, content) {
+			try {
+				await host.write_file([name, content], {});
+			} catch (error) {
+				const { name: type, message } = error as Error;
+				return new HandlerFailed("upload", "raised", `${type}: ${message}`);
+			}
+		},
 		async run(action) {
 			const result = await act(
 				pool,
@@ -131,6 +147,8 @@ export interface Driven {
 	sent: ActionPayload[];
 	/** Runs an action's handler into the surface's data: the failure, if any. */
 	run(action: ActionPayload): Promise<HandlerFailed | undefined>;
+	/** Stores an uploaded file: the failure, if any. */
+	store(name: string, content: string): Promise<HandlerFailed | undefined>;
 }
 
 /**
@@ -144,7 +162,7 @@ export async function drive(
 	before: () => Promise<boolean> = async () => true,
 ): Promise<Played> {
 	const { surface, sent } = driven;
-	const resolver = new NodeResolver(surface, basicCatalog);
+	const resolver = new NodeResolver(surface, surface.defaultCatalog as never);
 	const root = peekValue(resolver.rootNode) as ComponentNode;
 	const names = new Map(
 		app.components.map((component) => [component.id, actionName(component)]),
@@ -167,10 +185,11 @@ export async function drive(
 			);
 			return undefined;
 		}
+		if ("upload" in step) return upload(index, step, placed);
 		const senders = placed.filter(
 			({ node, ancestors }) =>
+				node.type === "Button" &&
 				names.get(node.componentId) === step.press &&
-				typeof prop(node, "action") === "function" &&
 				(step.within === undefined || inside(node, ancestors, step.within)),
 		);
 		const where = step.within ? ` within a ${step.within}` : "";
@@ -199,10 +218,43 @@ export async function drive(
 				`'${step.press}' is disabled: ${errors.join("; ")}`,
 			);
 		}
+		return send(sender, index, step.press);
+	}
+
+	async function upload(
+		index: number,
+		step: Upload,
+		placed: Placed[],
+	): Promise<Failure | undefined> {
+		const found = placed.find(
+			({ node }) => node.type === "FileUpload" && boundTo(node, step.upload),
+		);
+		if (found === undefined) {
+			return unreachable(index, `no FileUpload is bound to '${step.upload}'`);
+		}
+		if (new TextEncoder().encode(step.content).length > MAX_FILE_BYTES) {
+			return {
+				kind: "rejected",
+				step: index,
+				message: `the file is over ${MAX_FILE_BYTES} bytes`,
+			};
+		}
+		const name = fileName(step.name);
+		const failed = await driven.store(name, step.content);
+		if (failed !== undefined) return failed;
+		(prop(found.node, "value") as { set: (value: unknown) => void }).set(name);
+		return send(found.node, index, names.get(found.node.componentId) as string);
+	}
+
+	async function send(
+		sender: ComponentNode,
+		index: number,
+		name: string,
+	): Promise<Failure | undefined> {
 		sent.length = 0;
 		await (prop(sender, "action") as () => Promise<void>)();
 		if (sent.length === 0) {
-			return unreachable(index, `the renderer rejected '${step.press}'`);
+			return unreachable(index, `the renderer rejected '${name}'`);
 		}
 		return driven.run(sent[0]);
 	}

@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { Monty } from "@pydantic/monty/wasm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { parse } from "yaml";
-import type { App, Component } from "./app";
-import { type Fixture, FixtureHost, granted } from "./host";
+import { type App, type Component, MAX_FILE_BYTES } from "./app";
+import { type Fixture, FixtureHost, granted, HostError } from "./host";
 import { failureText, play as playOn, type Step } from "./play";
 import { HandlerFailed } from "./runtime";
 
@@ -29,6 +29,7 @@ const SHARED = [
 	"summary",
 	"signup",
 	"log",
+	"upload",
 ];
 const shared = (name: string): SharedApp => yaml(`tests/apps/${name}.yaml`);
 const COUNTER = shared("counter").app;
@@ -142,6 +143,81 @@ describe("play parity", () => {
 
 		expect(played.failure).toMatchObject({ kind: "raised" });
 		expect(refused).toEqual(["fetch: not granted"]);
+	});
+});
+
+describe("play's uploads", () => {
+	const UPLOAD = shared("upload");
+
+	test("stores the file and runs the upload's action", async () => {
+		const { played, files, prompts } = await playFixed(
+			UPLOAD.app,
+			[{ upload: "/file", name: "a.txt", content: "text" }],
+			UPLOAD.fixture,
+		);
+
+		expect(played.failure).toBeUndefined();
+		expect(played.state).toEqual({ file: "a.txt", summary: "A short text." });
+		expect(files["a.txt"]).toBe("text");
+		expect(prompts).toEqual(["Summarize: text"]);
+	});
+
+	test("finds no upload bound elsewhere", async () => {
+		const { played } = await playFixed(UPLOAD.app, [
+			{ upload: "/other", name: "a.txt", content: "x" },
+		]);
+
+		expect(played.failure).toEqual({
+			kind: "unreachable",
+			step: 0,
+			message: "no FileUpload is bound to '/other'",
+		});
+	});
+
+	test("stores nothing over the size limit", async () => {
+		const { played, files } = await playFixed(UPLOAD.app, [
+			{
+				upload: "/file",
+				name: "a.txt",
+				content: "x".repeat(MAX_FILE_BYTES + 1),
+			},
+		]);
+
+		expect(played.failure).toEqual({
+			kind: "rejected",
+			step: 0,
+			message: `the file is over ${MAX_FILE_BYTES} bytes`,
+		});
+		expect(files).toEqual({});
+	});
+
+	test("fails the step when the file cannot be stored", async () => {
+		const app = UPLOAD.app;
+		const host = new FixtureHost({});
+		host.write_file = () => Promise.reject(new HostError("OSError", "full"));
+
+		const played = await playOn(
+			pool,
+			app,
+			[{ upload: "/file", name: "a.txt", content: "x" }],
+			granted(app, host),
+		);
+
+		expect(played.failure).toMatchObject({
+			handler: "upload",
+			message: "OSError: full",
+		});
+		expect(played.state.file).toBe("");
+	});
+
+	test("presses reach buttons only", async () => {
+		const { played } = await playFixed(UPLOAD.app, [
+			{ press: "summarize", item: 1 },
+		]);
+
+		expect(played.failure).toMatchObject({
+			message: "'summarize' is sent by 1 component, not 2",
+		});
 	});
 });
 

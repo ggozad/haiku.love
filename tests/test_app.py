@@ -7,10 +7,13 @@ from pydantic import ValidationError
 from pydantic_monty import AsyncMonty
 
 from haiku.love.app import (
+    CATALOG,
+    FILE_NAME,
     MAX_FILE_BYTES,
     App,
     Grants,
     beyond,
+    file_name,
     origin,
     validation_errors,
     without_validators,
@@ -539,3 +542,65 @@ def test_beyond_names_what_grants_ask_past_the_allowed():
         "fetch from https://b.example",
     ]
     assert beyond(asked, asked) == []
+
+
+@pytest.mark.parametrize(("uploaded", "stored"), GRANTS["uploads"])
+def test_an_uploaded_name_becomes_a_plain_file_name(uploaded: str, stored: str):
+    assert file_name(uploaded) == stored
+    assert FILE_NAME.fullmatch(stored)
+
+
+def test_the_catalog_is_the_basic_one_with_file_components():
+    assert {"Button", "TextField", "FileUpload", "FileDownload"} <= set(
+        CATALOG.components
+    )
+    assert CATALOG.catalog_id == "https://haiku.love/catalogs/app/v1/catalog.json"
+    assert CATALOG.instructions
+
+
+FILES = [
+    {"id": "root", "component": "Column", "children": ["up", "down"]},
+    {
+        "id": "up",
+        "component": "FileUpload",
+        "label": "Upload",
+        "value": {"@path": "/file"},
+        "action": {"event": {"name": "go"}},
+    },
+    {"id": "down", "component": "FileDownload", "label": "Save", "file": "a.txt"},
+]
+
+
+async def test_file_components_need_the_files_grant(pool: AsyncMonty):
+    app = App(data={"file": ""}, components=FILES, handlers={"go": HANDLE})
+
+    assert await validation_errors(pool, app) == [
+        "component 'up': a FileUpload needs the files grant",
+        "component 'down': a FileDownload needs the files grant",
+    ]
+    app.grants = Grants(files=True)
+    assert await validation_errors(pool, app) == []
+
+
+async def test_a_file_upload_action_sends_an_event(pool: AsyncMonty):
+    local = {"functionCall": {"call": "formatString", "args": {"value": "x"}}}
+    calling = [{**FILES[1], "action": local} if c["id"] == "up" else c for c in FILES]
+    app = App(data={}, components=calling, handlers={}, grants=Grants(files=True))
+
+    assert await validation_errors(pool, app) == [
+        "component 'up': a FileUpload's action sends an event to a handler"
+    ]
+
+
+async def test_a_file_upload_value_is_a_binding(pool: AsyncMonty):
+    literal = [{**FILES[1], "value": "a.txt"} if c["id"] == "up" else c for c in FILES]
+    app = App(
+        data={},
+        components=literal,
+        handlers={"go": HANDLE},
+        grants=Grants(files=True),
+    )
+
+    assert await validation_errors(pool, app) == [
+        "component 'up': a FileUpload's value binds the path its file's name is written to"
+    ]

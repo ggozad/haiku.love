@@ -48,6 +48,20 @@ files:
     - ../notes.txt
     - notes txt
     - -notes.txt
+# An uploaded file's name, and the file name it is stored under.
+uploads:
+  - [notes.txt, notes.txt]
+  - [my report.txt, my_report.txt]
+  - [.hidden, hidden]
+  - [_notes, notes]
+  - ["-notes", notes]
+  - [" notes", notes]
+  - ["", file]
+  - ["...", file]
+  - [résumé.txt, r_sum_.txt]
+  - ["😀.txt", txt]
+  - ["a/b\\c.txt", a_b_c.txt]
+  - [xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.txt, xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
 # Grant, file and hook values whose shape is wrong.
 shapes:
   grants:

@@ -5,17 +5,62 @@ from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from a2ui.core.basic_catalog import BasicCatalog
+from a2ui.core.catalog.components import ModelComponentApi
 from a2ui.core.processing.message_processor import (
     MessageProcessor,
     MessageProcessorOptions,
 )
+from a2ui.core.schema.v1_0.common_types import Action, ComponentCommon, DynamicString
 from a2ui.core.validation.payload_validator import STRICT_VALIDATION
-from pydantic import BaseModel, ConfigDict, StrictStr, WithJsonSchema
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, WithJsonSchema
 from pydantic_monty import AsyncMonty, MontyError, ResourceLimits
 
 PROTOCOL_VERSION = "1.0"
-CATALOG = BasicCatalog(PROTOCOL_VERSION)
-CATALOG_ID = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+
+
+class FileUploadComponent(ComponentCommon):
+    component: Literal["FileUpload"] = "FileUpload"
+    model_config = ConfigDict(extra="forbid")
+    label: DynamicString = Field(..., description="The text on the upload button.")
+    value: DynamicString = Field(
+        ...,
+        description="The binding of the path the uploaded file's name is written to.",
+    )
+    action: Action = Field(
+        ...,
+        description="The action sent once the user's text file is stored under its name, which replaces a file of that name.",
+    )
+
+
+class FileDownloadComponent(ComponentCommon):
+    component: Literal["FileDownload"] = "FileDownload"
+    model_config = ConfigDict(extra="forbid")
+    label: DynamicString = Field(..., description="The text on the download button.")
+    file: DynamicString = Field(
+        ..., description="The name of the app's file the user saves."
+    )
+
+
+BASIC = BasicCatalog(PROTOCOL_VERSION)
+
+
+def catalog_guidelines(instructions: str) -> str:
+    """The catalog's own instructions without their examples, which use A2UI's message format."""
+    return instructions.split("## Examples")[0].rstrip()
+
+
+# The basic catalog with the file components, for an app granted files.
+CATALOG = BASIC.derive(
+    catalog_id="https://haiku.love/catalogs/app/v1/catalog.json",
+    components=[
+        *BASIC.components.values(),
+        ModelComponentApi(FileUploadComponent),
+        ModelComponentApi(FileDownloadComponent),
+    ],
+    instructions=catalog_guidelines(BASIC.instructions or ""),
+)
+CATALOG_ID = CATALOG.catalog_id
+FILE_COMPONENTS = ("FileUpload", "FileDownload")
 SURFACE_ID = "app"
 LIMITS = ResourceLimits(max_feed_duration_secs=2.0, max_memory=64 * 1024 * 1024)
 # A lower-case DNS name, an IPv4 address or a bracketed IPv6 one, as browsers write them.
@@ -24,6 +69,8 @@ ORIGIN = re.compile(
 )
 NUMERIC_LABEL = re.compile(r"[0-9]+|0x[0-9a-f]*")
 FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+NOT_IN_A_NAME = re.compile(r"[^A-Za-z0-9._-]")
+NOT_A_START = re.compile(r"^[^A-Za-z0-9]+")
 MAX_FILE_BYTES = 64 * 1024
 
 
@@ -92,6 +139,12 @@ def is_origin(text: str) -> bool:
     return True
 
 
+def file_name(uploaded: str) -> str:
+    """The plain file name an uploaded file is stored under: other characters `_`, leading ones that are not letters or digits dropped, at most 100."""
+    name = NOT_A_START.sub("", NOT_IN_A_NAME.sub("_", uploaded))[:100]
+    return name or "file"
+
+
 def beyond(grants: Grants, allowed: Grants) -> list[str]:
     """What `grants` ask for that `allowed` does not give."""
     extra = [
@@ -103,7 +156,7 @@ def beyond(grants: Grants, allowed: Grants) -> list[str]:
 
 
 def grant_errors(app: App) -> list[str]:
-    """Origins that are not origins, file names that are not plain, files over the size limit."""
+    """Origins that are not origins, file names that are not plain, files over the size limit, file components without the files grant."""
     errors = [
         f"grants: '{url}' is not an origin, scheme://host[:port] with http or https and nothing after"
         for url in app.grants.fetch
@@ -116,6 +169,26 @@ def grant_errors(app: App) -> list[str]:
             )
         elif len(text.encode()) > MAX_FILE_BYTES:
             errors.append(f"file '{name}' is over {MAX_FILE_BYTES} bytes")
+    errors += [
+        f"component '{c['id']}': a FileUpload's value binds the path its file's name is written to"
+        for c in app.components
+        if c.get("component") == "FileUpload"
+        and not (
+            isinstance(c.get("value"), dict)
+            and isinstance(c["value"].get("@path"), str)
+        )
+    ]
+    errors += [
+        f"component '{c['id']}': a FileUpload's action sends an event to a handler"
+        for c in app.components
+        if c.get("component") == "FileUpload" and not list(action_names([c]))
+    ]
+    if not app.grants.files:
+        errors += [
+            f"component '{c['id']}': a {c['component']} needs the files grant"
+            for c in app.components
+            if c.get("component") in FILE_COMPONENTS
+        ]
     return errors
 
 

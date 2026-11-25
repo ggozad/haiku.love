@@ -7,6 +7,8 @@ import type { Monty } from "@pydantic/monty/wasm";
 import { useEffect, useRef, useState } from "react";
 import {
 	type App,
+	fileName,
+	MAX_FILE_BYTES,
 	message,
 	operations,
 	processor,
@@ -15,9 +17,23 @@ import {
 } from "@/lib/app";
 import { FixtureHost, granted, type Host } from "@/lib/host";
 import { drive, type Played, type Step } from "@/lib/play";
-import { act, start as begin, HandlerFailed } from "@/lib/runtime";
+import {
+	act,
+	start as begin,
+	HandlerFailed,
+	HOST_LIMITS,
+	type HostLimits,
+	within,
+} from "@/lib/runtime";
+import { type Files, FilesContext, RENDERED } from "./files";
 
 const ignore = () => {};
+
+/** A host call's failure, shown as `what`'s. */
+function callFailed(what: string, error: unknown): HandlerFailed {
+	const { name, message } = error as Error;
+	return new HandlerFailed(what, "raised", `${name}: ${message}`);
+}
 
 /**
  * Takes steps on the preview, in turn with the user's presses, and gives the
@@ -44,6 +60,8 @@ interface Props {
 	onPress?: (action: string, context: State) => void;
 	/** The preview's driver once it renders, and undefined once it goes. */
 	onDriver?: (driver: Driver | undefined) => void;
+	/** How long each host call may take, and a handler in all. */
+	limits?: HostLimits;
 }
 
 /** An app's surface with its handlers on Monty, its data model and its last handler failure. */
@@ -56,6 +74,7 @@ export function Preview({
 	onChange,
 	onPress,
 	onDriver,
+	limits = HOST_LIMITS,
 }: Props) {
 	// The actions a driven surface sends, while a driver takes steps.
 	const sent = useRef<ActionPayload[] | null>(null);
@@ -63,7 +82,7 @@ export function Preview({
 		const created = processor((action) => {
 			if (sent.current) sent.current.push(action);
 			else return run(action);
-		});
+		}, RENDERED);
 		created.processMessages(operations({ ...app, data: start ?? app.data }));
 		return created;
 	});
@@ -124,7 +143,7 @@ export function Preview({
 			action.name,
 			action.context as State,
 			hosted,
-			{ signal },
+			{ signal, limits },
 		);
 
 	const update = (value: State) =>
@@ -147,18 +166,138 @@ export function Preview({
 			if (current !== generation.current) return;
 			const result = await task(signal);
 			if (current !== generation.current) return;
-			done();
-			if (result instanceof HandlerFailed) setFailure(result);
-			else update(result);
-			showFiles();
-			setBusy(false);
+			settle(result, done);
 		});
 	}
+
+	/** Takes a handler's result into the data, or shows its failure. */
+	function settle(result: State | HandlerFailed, done: () => void = ignore) {
+		done();
+		if (result instanceof HandlerFailed) setFailure(result);
+		else update(result);
+		showFiles();
+		setBusy(false);
+	}
+
+	/** The host call within its limit, stopped by a reset or unmount. */
+	function bounded<T>(
+		name: "read_file" | "write_file",
+		call: Promise<T>,
+		signal: AbortSignal,
+	) {
+		const seconds = limits.calls[name];
+		return within(
+			call,
+			seconds,
+			`${name} took longer than ${seconds} s`,
+			signal,
+		);
+	}
+
+	/** Stores an uploaded file: the failure, if any. */
+	async function store(
+		name: string,
+		content: string,
+		signal = stopping.current.signal,
+	) {
+		try {
+			await bounded(
+				"write_file",
+				hosted.write_file([name, content], {}),
+				signal,
+			);
+		} catch (error) {
+			return callFailed("upload", error);
+		}
+		showFiles();
+	}
+
+	const fileActions: Files = {
+		async upload(file, send) {
+			const current = generation.current;
+			const { signal } = stopping.current;
+			if (file.size > MAX_FILE_BYTES) {
+				setFailure(
+					new HandlerFailed(
+						"upload",
+						"raised",
+						`'${file.name}' is over ${MAX_FILE_BYTES} bytes`,
+					),
+				);
+				return;
+			}
+			let content: string;
+			try {
+				content = new TextDecoder("utf-8", { fatal: true }).decode(
+					await file.arrayBuffer(),
+				);
+			} catch {
+				setFailure(
+					new HandlerFailed(
+						"upload",
+						"raised",
+						`'${file.name}' is not UTF-8 text`,
+					),
+				);
+				return;
+			}
+			const name = fileName(file.name);
+			setBusy(true);
+			// The write, the name and the action's handler take one turn, so no driver comes between.
+			await inTurn(async () => {
+				if (current !== generation.current) return;
+				const failure = await store(name, content, signal);
+				if (current !== generation.current) return;
+				if (failure !== undefined) {
+					settle(failure);
+					return;
+				}
+				const captured: ActionPayload[] = [];
+				sent.current = captured;
+				try {
+					await send(name);
+				} finally {
+					sent.current = null;
+				}
+				const [action] = captured;
+				const result = await handled(action, signal);
+				if (current !== generation.current) return;
+				settle(result, () =>
+					report.current.onPress?.(action.name, action.context as State),
+				);
+			});
+		},
+		async download(name) {
+			const current = generation.current;
+			const { signal } = stopping.current;
+			let content: unknown;
+			try {
+				content = await bounded(
+					"read_file",
+					hosted.read_file([name], {}),
+					signal,
+				);
+			} catch (error) {
+				if (current === generation.current) {
+					setFailure(callFailed("download", error));
+				}
+				return;
+			}
+			const url = URL.createObjectURL(
+				new Blob([String(content)], { type: "text/plain;charset=utf-8" }),
+			);
+			const link = document.createElement("a");
+			link.href = url;
+			link.download = name;
+			link.click();
+			URL.revokeObjectURL(url);
+		},
+	};
 
 	/** Runs the app's start hook into the data, if it has one. */
 	function starting() {
 		if (app.hooks?.start === undefined) showFiles();
-		else inGeneration((signal) => begin(pool, app, hosted, { signal }));
+		else inGeneration((signal) => begin(pool, app, hosted, { signal, limits }));
 	}
 
 	function run(action: ActionPayload) {
@@ -182,6 +321,7 @@ export function Preview({
 						{
 							surface,
 							sent: sent.current,
+							store,
 							async run(action) {
 								const result = await handled(action);
 								showFiles();
@@ -224,7 +364,9 @@ export function Preview({
 		<>
 			<div data-testid="surface" inert={busy}>
 				<MarkdownContext.Provider value={renderMarkdown}>
-					<A2uiSurface surface={surface as never} />
+					<FilesContext.Provider value={fileActions}>
+						<A2uiSurface surface={surface as never} />
+					</FilesContext.Provider>
 				</MarkdownContext.Provider>
 			</div>
 		</>

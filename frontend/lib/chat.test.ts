@@ -90,6 +90,16 @@ describe("callDescription", () => {
 		);
 	});
 
+	test("names an upload's file and where its name goes", () => {
+		const steps = JSON.stringify({
+			steps: [{ upload: "/file", name: "notes.txt", content: "x" }],
+		});
+
+		expect(callDescription(call("t1", steps, "use_app"))).toBe(
+			"Upload notes.txt to /file",
+		);
+	});
+
 	test("is the raw arguments while they still stream", () => {
 		expect(callDescription(call("c1", '{"requ'))).toBe('{"requ');
 	});

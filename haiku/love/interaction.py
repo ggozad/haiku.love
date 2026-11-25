@@ -9,9 +9,11 @@ from pydantic_monty import AsyncMonty
 
 from haiku.love.app import (
     CATALOG,
+    MAX_FILE_BYTES,
     SURFACE_ID,
     App,
     action_names,
+    file_name,
     message,
     operations,
     processor,
@@ -47,7 +49,17 @@ class Press(BaseModel):
     disabled: bool = False
 
 
-Step = Fill | Press
+class Upload(BaseModel):
+    """Upload a text file named `name` through the FileUpload bound to the data path `upload`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    upload: str
+    name: str
+    content: str
+
+
+Step = Fill | Press | Upload
 Script = TypeAdapter(list[Step])
 
 
@@ -112,11 +124,13 @@ async def play(
                 )
             inputs[0].props["value"].set(step.value)
             return None
+        if isinstance(step, Upload):
+            return await upload(index, step, nodes)
         senders = [
             n
             for n in nodes
-            if names.get(n.component_id) == step.press
-            and callable(n.props.get("action"))
+            if n.type == "Button"
+            and names.get(n.component_id) == step.press
             and (step.within is None or inside(n, step.within))
         ]
         where = f" within a {step.within}" if step.within else ""
@@ -142,15 +156,33 @@ async def play(
                 message=f"'{step.press}' is disabled: "
                 + "; ".join(sender.validation_errors),
             )
+        return await send(index, sender, step.press)
+
+    async def upload(
+        index: int, step: Upload, nodes: list[ComponentNode]
+    ) -> Failure | None:
+        uploads = [
+            n for n in nodes if n.type == "FileUpload" and bound_to(n, step.upload)
+        ]
+        if not uploads:
+            return NotReachable(
+                step=index, message=f"no FileUpload is bound to '{step.upload}'"
+            )
+        if len(step.content.encode()) > MAX_FILE_BYTES:
+            return Rejected(
+                step=index, message=f"the file is over {MAX_FILE_BYTES} bytes"
+            )
+        name = file_name(step.name)
+        host.functions()["write_file"](name, step.content)
+        uploads[0].props["value"].set(name)
+        return await send(index, uploads[0], names[uploads[0].component_id])
+
+    async def send(index: int, sender: ComponentNode, name: str) -> Failure | None:
         sent.clear()
         sender.props["action"]()
         if not sent:
-            return NotReachable(
-                step=index, message=f"the renderer rejected '{step.press}'"
-            )
-        new = await act(
-            pool, app, state(), step.press, sent[0].get("context", {}), host
-        )
+            return NotReachable(step=index, message=f"the renderer rejected '{name}'")
+        new = await act(pool, app, state(), name, sent[0].get("context", {}), host)
         if isinstance(new, HandlerFailed):
             return new
         rendering.process_messages([message("updateDataModel", path="/", value=new)])

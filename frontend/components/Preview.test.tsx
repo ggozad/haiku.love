@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+
+import { readFileSync } from "node:fs";
 import { Monty } from "@pydantic/monty/wasm";
 import {
 	cleanup,
@@ -8,9 +10,19 @@ import {
 	waitFor,
 } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
-import type { App } from "@/lib/app";
-import { FixtureHost } from "@/lib/host";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vitest";
+import { parse } from "yaml";
+import { type App, MAX_FILE_BYTES } from "@/lib/app";
+import { FixtureHost, HostError } from "@/lib/host";
+import { HOST_LIMITS } from "@/lib/runtime";
 import { type Driver, Preview } from "./Preview";
 
 const SLOW = "import time\n";
@@ -421,6 +433,277 @@ describe("Preview's start hook", () => {
 	});
 });
 
+describe("Preview's files", () => {
+	const UPLOAD: App = parse(
+		readFileSync(`${__dirname}/../../tests/apps/upload.yaml`, "utf8"),
+	).app;
+	const fixture = () =>
+		new FixtureHost({ completions: ["A short text.", "Still short."] });
+
+	async function choose(content: BlobPart, name = "my notes.txt") {
+		const input = await screen.findByLabelText("Upload a text");
+		fireEvent.change(input, { target: { files: [new File([content], name)] } });
+	}
+
+	test("stores an upload under its plain name and runs its action", async () => {
+		const host = fixture();
+		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+
+		await choose("A long text.");
+
+		await waitFor(() =>
+			expect(state()).toEqual({
+				file: "my_notes.txt",
+				summary: "A short text.",
+			}),
+		);
+		expect(host.files["my_notes.txt"]).toBe("A long text.");
+		expect(host.prompts).toEqual(["Summarize: A long text."]);
+	});
+
+	test.each([
+		[new Uint8Array([0xff, 0xfe]), "'my notes.txt' is not UTF-8 text"],
+		[
+			"x".repeat(MAX_FILE_BYTES + 1),
+			`'my notes.txt' is over ${MAX_FILE_BYTES} bytes`,
+		],
+	])("refuses an upload that is not small UTF-8 text", async (content, why) => {
+		const host = fixture();
+		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+
+		await choose(content);
+
+		await screen.findByText(`upload: ${why}`);
+		expect(host.files).toEqual({});
+		expect(host.prompts).toEqual([]);
+		expect(state().file).toBe("");
+	});
+
+	test("does nothing when the user picks no file", async () => {
+		const host = fixture();
+		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+
+		fireEvent.change(await screen.findByLabelText("Upload a text"), {
+			target: { files: [] },
+		});
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		expect(host.files).toEqual({});
+		expect(state().file).toBe("");
+	});
+
+	test("takes an upload of exactly the size limit", async () => {
+		const host = fixture();
+		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+
+		await choose("x".repeat(MAX_FILE_BYTES));
+
+		await waitFor(() => expect(state().summary).toBe("A short text."));
+	});
+
+	test("runs no action when the file cannot be stored", async () => {
+		const host = fixture();
+		host.write_file = () => Promise.reject(new HostError("OSError", "full"));
+		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+
+		await choose("A long text.");
+
+		await screen.findByText("upload: OSError: full");
+		expect(host.prompts).toEqual([]);
+	});
+
+	test("drops an upload queued before a reset", async () => {
+		const host = fixture();
+		const app: App = {
+			...UPLOAD,
+			hooks: {
+				start: `${SLOW}def handle(state, event):\n    time.sleep(0.3)\n    return state\n`,
+			},
+		};
+		render(<Preview app={app} pool={pool} host={host} />);
+
+		await choose("A long text.");
+		fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+		await new Promise((resolve) => setTimeout(resolve, 900));
+
+		expect(host.files).toEqual({});
+		expect(host.prompts).toEqual([]);
+	});
+
+	const QUICK = {
+		...HOST_LIMITS,
+		calls: { ...HOST_LIMITS.calls, read_file: 0.1, write_file: 0.1 },
+	};
+	const never = () => new Promise<never>(() => {});
+	const late = <T,>(value: T) =>
+		new Promise<T>((resolve) => setTimeout(() => resolve(value), 300));
+
+	test("gives up on a write past its limit, and runs no action", async () => {
+		const host = fixture();
+		host.write_file = never;
+		render(<Preview app={UPLOAD} pool={pool} host={host} limits={QUICK} />);
+
+		await choose("A long text.");
+
+		await screen.findByText(
+			"upload: TimeoutError: write_file took longer than 0.1 s",
+		);
+		expect(host.prompts).toEqual([]);
+		expect(state().file).toBe("");
+	});
+
+	test("gives up on a read past its limit", async () => {
+		const host = fixture();
+		host.read_file = never;
+		render(<Preview app={UPLOAD} pool={pool} host={host} limits={QUICK} />);
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Save the summary" }),
+		);
+
+		await screen.findByText(
+			"download: TimeoutError: read_file took longer than 0.1 s",
+		);
+	});
+
+	test("runs no action for a write that ends after a reset", async () => {
+		const host = fixture();
+		const write = host.write_file.bind(host);
+		host.write_file = (path, content) =>
+			late(null).then(() => write(path, content));
+		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+
+		await choose("A long text.");
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+		await new Promise((resolve) => setTimeout(resolve, 600));
+
+		expect(host.prompts).toEqual([]);
+		expect(state().file).toBe("");
+		expect(screen.queryByText(/^upload:/)).toBeNull();
+	});
+
+	test("saves nothing for a read that ends after a reset", async () => {
+		const saved = vi.fn(() => "blob:saved");
+		vi.stubGlobal("URL", { ...URL, createObjectURL: saved });
+		const host = fixture();
+		host.read_file = () => late("text");
+		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Save the summary" }),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+		await new Promise((resolve) => setTimeout(resolve, 600));
+
+		expect(saved).not.toHaveBeenCalled();
+		expect(screen.queryByText(/^download:/)).toBeNull();
+		vi.unstubAllGlobals();
+	});
+
+	test("runs no action for a write that ends after the preview goes", async () => {
+		const host = fixture();
+		host.write_file = () => late(null);
+		const { unmount } = render(
+			<Preview app={UPLOAD} pool={pool} host={host} />,
+		);
+
+		await choose("A long text.");
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		unmount();
+		await new Promise((resolve) => setTimeout(resolve, 600));
+
+		expect(host.prompts).toEqual([]);
+	});
+
+	test("runs the upload's handler before a driver queued during its write", async () => {
+		let found: Driver | undefined;
+		const host = fixture();
+		const write = host.write_file.bind(host);
+		host.write_file = (path, content) =>
+			late(null).then(() => write(path, content));
+		render(
+			<Preview
+				app={UPLOAD}
+				pool={pool}
+				host={host}
+				onDriver={(d) => {
+					found = d;
+				}}
+			/>,
+		);
+		await waitFor(() => expect(found).toBeDefined());
+
+		await choose("A long text.");
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		const played = await (found as Driver)([], async () => true);
+
+		expect(played.start).toEqual({
+			file: "my_notes.txt",
+			summary: "A short text.",
+		});
+		expect(host.prompts).toEqual(["Summarize: A long text."]);
+	});
+
+	test("drops the upload's handler when a reset comes while it runs", async () => {
+		const app: App = {
+			...UPLOAD,
+			handlers: {
+				summarize: `${SLOW}def handle(state, event):\n    time.sleep(0.3)\n    return {**state, 'summary': 'late'}\n`,
+			},
+		};
+		render(<Preview app={app} pool={pool} host={fixture()} />);
+
+		await choose("A long text.");
+		await waitFor(() => expect(state().file).toBe("my_notes.txt"));
+		fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+		await new Promise((resolve) => setTimeout(resolve, 600));
+
+		expect(state()).toEqual({ file: "", summary: "" });
+		expect(screen.queryByText(/stopped/)).toBeNull();
+	});
+
+	test("saves a download under its name", async () => {
+		const saved: { name: string; text: Promise<string> }[] = [];
+		vi.stubGlobal("URL", {
+			...URL,
+			createObjectURL: (blob: Blob) => {
+				saved.push({ name: "", text: blob.text() });
+				return "blob:saved";
+			},
+			revokeObjectURL: () => {},
+		});
+		const click = vi
+			.spyOn(HTMLAnchorElement.prototype, "click")
+			.mockImplementation(function (this: HTMLAnchorElement) {
+				saved[saved.length - 1].name = this.download;
+			});
+		const host = fixture();
+		host.files["summary.txt"] = "Saved text.";
+		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Save the summary" }),
+		);
+
+		await waitFor(() => expect(saved).toHaveLength(1));
+		expect(saved[0].name).toBe("summary.txt");
+		expect(await saved[0].text).toBe("Saved text.");
+		click.mockRestore();
+		vi.unstubAllGlobals();
+	});
+
+	test("shows why a download failed", async () => {
+		render(<Preview app={UPLOAD} pool={pool} host={fixture()} />);
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Save the summary" }),
+		);
+
+		await screen.findByText("download: FileNotFoundError: summary.txt");
+	});
+});
+
 describe("Preview's driver", () => {
 	async function driver(
 		app: App,
@@ -521,6 +804,68 @@ describe("Preview's driver", () => {
 
 		expect(played.start.count).toBe(1);
 		expect(played.states).toEqual([{ count: 2, name: "" }]);
+	});
+
+	test("uploads on the surface the user sees", async () => {
+		let found: Driver | undefined;
+		const host = new FixtureHost({ completions: ["A short text."] });
+		const app: App = parse(
+			readFileSync(`${__dirname}/../../tests/apps/upload.yaml`, "utf8"),
+		).app;
+		render(
+			<Preview
+				app={app}
+				pool={pool}
+				host={host}
+				onDriver={(d) => {
+					found = d;
+				}}
+			/>,
+		);
+		await waitFor(() => expect(found).toBeDefined());
+
+		const played = await (found as Driver)(
+			[{ upload: "/file", name: "a.txt", content: "text" }],
+			async () => true,
+		);
+
+		expect(played.failure).toBeUndefined();
+		expect(played.state).toEqual({ file: "a.txt", summary: "A short text." });
+		expect(host.files["a.txt"]).toBe("text");
+	});
+
+	test("fails an upload step whose write stalls", async () => {
+		let found: Driver | undefined;
+		const host = new FixtureHost({});
+		host.write_file = () => new Promise<never>(() => {});
+		const app: App = parse(
+			readFileSync(`${__dirname}/../../tests/apps/upload.yaml`, "utf8"),
+		).app;
+		render(
+			<Preview
+				app={app}
+				pool={pool}
+				host={host}
+				limits={{
+					...HOST_LIMITS,
+					calls: { ...HOST_LIMITS.calls, write_file: 0.1 },
+				}}
+				onDriver={(d) => {
+					found = d;
+				}}
+			/>,
+		);
+		await waitFor(() => expect(found).toBeDefined());
+
+		const played = await (found as Driver)(
+			[{ upload: "/file", name: "a.txt", content: "text" }],
+			async () => true,
+		);
+
+		expect(played.failure).toMatchObject({
+			handler: "upload",
+			message: "TimeoutError: write_file took longer than 0.1 s",
+		});
 	});
 
 	test("is withdrawn when the preview goes", async () => {

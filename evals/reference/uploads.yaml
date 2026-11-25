@@ -1,0 +1,22 @@
+data:
+  file: ''
+  names: []
+components:
+- id: root
+  component: Column
+  children:
+  - upload
+- id: upload
+  component: FileUpload
+  label: Upload a text file
+  value:
+    '@path': /file
+  action:
+    event:
+      name: uploaded
+handlers:
+  uploaded: |
+    def handle(state, event):
+        return {**state, "names": list_files()}
+grants:
+  files: true
