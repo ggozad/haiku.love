@@ -16,7 +16,13 @@ export interface HostLimits {
 }
 
 export const HOST_LIMITS: HostLimits = {
-	calls: { read_file: 5, write_file: 5, fetch: 10, complete: 60 },
+	calls: {
+		read_file: 5,
+		write_file: 5,
+		list_files: 5,
+		fetch: 10,
+		complete: 60,
+	},
 	handler: 90,
 };
 

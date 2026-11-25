@@ -66,6 +66,7 @@ describe("granted", () => {
 	test.each([
 		["read_file", ["a.txt"]],
 		["write_file", ["a.txt", "x"]],
+		["list_files", []],
 		["fetch", ["https://a.example"]],
 		["complete", ["hi"]],
 	] as const)(
@@ -135,6 +136,17 @@ describe("granted", () => {
 		expect(await host.read_file(["a.txt"], {})).toBe("written");
 	});
 
+	test("lists the written and starting files by name, in order", async () => {
+		const host = granted(
+			app({ files: true }, { "c.txt": "start", "b.txt": "start" }),
+			new FixtureHost({ files: { "b.txt": "stored" } }),
+		);
+
+		await host.write_file(["a.txt", "written"], {});
+
+		expect(await host.list_files([], {})).toEqual(["a.txt", "b.txt", "c.txt"]);
+	});
+
 	test("still raises for a file that is neither written nor a starting file", async () => {
 		const host = granted(app({ files: true }), new FixtureHost({}));
 
@@ -201,7 +213,11 @@ describe("SessionHost", () => {
 			"the session shows another app",
 		]);
 		expect(write.name).toBe("OSError");
-		await expect(stale.list()).rejects.toThrow("the session shows another app");
+		const list = await raised(stale.list());
+		expect([list.name, list.message]).toEqual([
+			"OSError",
+			"the session shows another app",
+		]);
 	});
 
 	test("fetches and completes through the backend", async () => {

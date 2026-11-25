@@ -27,7 +27,8 @@ the browser answers with the steps taken and "ran out of time".
 An app declares its grants, `{"files": true, "fetch": ["https://api.example.com"],
 "complete": true}`, and may carry starting files. A handler calls the granted
 host functions plainly: `read_file(path)`, `write_file(path, content)`,
-`fetch(url)` for a GET from a granted origin, and `complete(prompt)`. A
+`list_files()` for the sorted names of the app's files, starting files
+included, `fetch(url)` for a GET from a granted origin, and `complete(prompt)`. A
 function the app is not granted is not defined. Each call has its own limit
 (files 5 s, fetch 10 s, complete 60 s) and a handler 90 s in all. In the chat,
 an app's files belong to the session: they stay through every change to the

@@ -168,6 +168,7 @@ async def test_the_prompt_carries_the_description_and_what_may_be_granted(
     assert "A notes app" in prompt
     assert "read_file(path: str) -> str" in prompt
     assert "write_file(path: str, content: str) -> None" in prompt
+    assert "list_files() -> list[str]" in prompt
     assert '"files": true' in prompt
     assert "fetch(url: str) -> str" in prompt
     assert "https://a.example, https://b.example" in prompt

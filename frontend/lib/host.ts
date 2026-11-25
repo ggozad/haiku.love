@@ -1,7 +1,12 @@
 import { type App, origin } from "./app";
 import { type Backend, HostCallFailed } from "./backend";
 
-export type HostName = "read_file" | "write_file" | "fetch" | "complete";
+export type HostName =
+	| "read_file"
+	| "write_file"
+	| "list_files"
+	| "fetch"
+	| "complete";
 
 /** The host functions a handler calls. Each resolves to what the handler gets, or rejects with a HostError. */
 export interface Host {
@@ -120,7 +125,7 @@ export class SessionHost implements Host {
 	}
 
 	list() {
-		return this.backend.listFiles(this.session, this.app);
+		return failing(() => this.backend.listFiles(this.session, this.app));
 	}
 }
 
@@ -138,6 +143,7 @@ async function failing<T>(call: () => Promise<T>): Promise<T> {
 export const PARAMETERS: Record<HostName, string[]> = {
 	read_file: ["path"],
 	write_file: ["path", "content"],
+	list_files: [],
 	fetch: ["url"],
 	complete: ["prompt"],
 };
@@ -183,6 +189,9 @@ export function granted(app: App, host: Host, refused: string[] = []): Calls {
 		}),
 		write_file: callable("write_file", files, ([path, content]) =>
 			host.write_file(path, content),
+		),
+		list_files: callable("list_files", files, async () =>
+			Object.keys({ ...starting, ...(await host.list()) }).sort(),
 		),
 		fetch: callable("fetch", fetch.length > 0, async ([url]) => {
 			const found = origin(String(url));

@@ -9,7 +9,7 @@ describe("listApps", () => {
 	test("lists each eval case's reference app, in case order", () => {
 		const evals = apps.filter((listed) => listed.group === "eval");
 
-		expect(evals).toHaveLength(30);
+		expect(evals).toHaveLength(31);
 		expect(evals[0].name).toBe("counter");
 		expect(evals[0].app.data).toEqual({ count: 0 });
 	});

@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict
 
 from haiku.love.app import App, origin
 
-HostFunction = Literal["read_file", "write_file", "fetch", "complete"]
+HostFunction = Literal["read_file", "write_file", "list_files", "fetch", "complete"]
 
 
 class Fixture(BaseModel):
@@ -37,6 +37,7 @@ class Host:
         every: dict[str, tuple[bool, Callable[..., Any]]] = {
             "read_file": (self.grants.files, self.read_file),
             "write_file": (self.grants.files, self.write_file),
+            "list_files": (self.grants.files, self.list_files),
             "fetch": (bool(self.grants.fetch), self.fetch),
             "complete": (self.grants.complete, self.complete),
         }
@@ -61,6 +62,9 @@ class Host:
 
     def write_file(self, path: str, content: str) -> None:
         self.files[path] = content
+
+    def list_files(self) -> list[str]:
+        return sorted({**self._starting, **self.files})
 
     def fetch(self, url: str) -> str:
         if origin(url) not in self.grants.fetch:

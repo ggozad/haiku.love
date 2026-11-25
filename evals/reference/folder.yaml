@@ -1,0 +1,33 @@
+data:
+  name: ''
+  names: []
+components:
+- id: root
+  component: Column
+  children:
+  - name
+  - create
+- id: name
+  component: TextField
+  label: Name
+  value:
+    '@path': /name
+- id: create
+  component: Button
+  child: create_label
+  action:
+    event:
+      name: create
+      context:
+        name:
+          '@path': /name
+- id: create_label
+  component: Text
+  text: Create
+handlers:
+  create: |
+    def handle(state, event):
+        write_file(event["name"], "")
+        return {**state, "names": list_files()}
+grants:
+  files: true

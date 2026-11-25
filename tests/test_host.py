@@ -11,7 +11,13 @@ def app(grants: Grants = Grants(), files: dict[str, str] = {}) -> App:
 def test_the_host_answers_every_host_name():
     host = Host(Fixture(), app())
 
-    assert set(host.functions()) == {"read_file", "write_file", "fetch", "complete"}
+    assert set(host.functions()) == {
+        "read_file",
+        "write_file",
+        "list_files",
+        "fetch",
+        "complete",
+    }
 
 
 @pytest.mark.parametrize(
@@ -19,6 +25,7 @@ def test_the_host_answers_every_host_name():
     [
         ("read_file", ("a.txt",)),
         ("write_file", ("a.txt", "x")),
+        ("list_files", ()),
         ("fetch", ("https://a.example",)),
         ("complete", ("hi",)),
     ],
@@ -68,6 +75,18 @@ def test_a_stored_file_comes_before_a_starting_one():
     )
 
     assert host.functions()["read_file"]("a.txt") == "stored"
+
+
+def test_list_files_names_the_written_and_starting_files_in_order():
+    host = Host(
+        Fixture(files={"b.txt": "stored"}),
+        app(Grants(files=True), files={"c.txt": "start", "b.txt": "start"}),
+    )
+    functions = host.functions()
+
+    functions["write_file"]("a.txt", "written")
+
+    assert functions["list_files"]() == ["a.txt", "b.txt", "c.txt"]
 
 
 def test_reading_a_missing_file_raises():

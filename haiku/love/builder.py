@@ -30,6 +30,7 @@ ANY_ORIGIN = "*"
 SIGNATURES: dict[HostFunction, str] = {
     "read_file": "read_file(path: str) -> str: the file's content",
     "write_file": "write_file(path: str, content: str) -> None",
+    "list_files": "list_files() -> list[str]: the names of the app's files",
     "fetch": "fetch(url: str) -> str: the response body",
     "complete": "complete(prompt: str) -> str: a language model's reply",
 }
@@ -216,7 +217,7 @@ def prompt(description: str, grants: Grants) -> str:
     offered = []
     if grants.files:
         offered.append(
-            f'- {SIGNATURES["read_file"]}, and {SIGNATURES["write_file"]}. Declare "files": true.'
+            f'- {SIGNATURES["read_file"]}, {SIGNATURES["write_file"]}, and {SIGNATURES["list_files"]}. Declare "files": true.'
         )
     if grants.fetch:
         where = (
