@@ -32,12 +32,15 @@ components:
 handlers:
   add: |
     def handle(state, event):
-        diary = read_file("diary.txt") + event["entry"] + "\n"
-        write_file("diary.txt", diary)
+        with open("/files/diary.txt", "a") as f:
+            f.write(event["entry"] + "\n")
+        with open("/files/diary.txt") as f:
+            diary = f.read()
         return {**state, "diary": diary, "entry": ""}
 hooks:
   start: |
     def handle(state, event):
-        return {**state, "diary": read_file("diary.txt")}
+        with open("/files/diary.txt") as f:
+            return {**state, "diary": f.read()}
 grants:
   files: true

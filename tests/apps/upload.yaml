@@ -16,9 +16,11 @@ app:
     - {id: save, component: FileDownload, label: Save the summary, file: summary.txt}
   handlers:
     summarize: |
+      from pathlib import Path
+
       def handle(state, event):
-          summary = complete("Summarize: " + read_file(event["file"]))
-          write_file("summary.txt", summary)
+          summary = complete("Summarize: " + Path("/files/" + event["file"]).read_text())
+          Path("/files/summary.txt").write_text(summary)
           return {**state, "summary": summary}
   grants: {files: true, complete: true}
 fixture:

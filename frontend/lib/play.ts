@@ -117,7 +117,11 @@ export async function play(
 		sent,
 		async store(name, content) {
 			try {
-				await host.write_file([name, content], {});
+				await host.files()(
+					"Path.write_text",
+					[`/files/${name}`, content],
+					(call) => call,
+				);
 			} catch (error) {
 				const { name: type, message } = error as Error;
 				return new HandlerFailed("upload", "raised", `${type}: ${message}`);

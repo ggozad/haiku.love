@@ -26,8 +26,10 @@ components:
   text: Create
 handlers:
   create: |
+    from pathlib import Path
+
     def handle(state, event):
-        write_file(event["name"], "")
-        return {**state, "names": list_files()}
+        Path("/files/" + event["name"]).write_text("")
+        return {**state, "names": [p.name for p in Path("/files").iterdir()]}
 grants:
   files: true

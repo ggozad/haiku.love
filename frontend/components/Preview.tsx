@@ -173,18 +173,18 @@ export function Preview({
 		setBusy(false);
 	}
 
-	/** The host call within its limit, stopped by a reset or unmount. */
-	function bounded<T>(
-		name: "read_file" | "write_file",
-		call: Promise<T>,
+	/** A call on the app's file `name`, within the files limit, stopped by a reset or unmount. */
+	function onFile(
+		call: "Path.read_text" | "Path.write_text",
+		name: string,
+		args: string[],
 		signal: AbortSignal,
 	) {
-		const seconds = limits.calls[name];
-		return within(
-			call,
-			seconds,
-			`${name} took longer than ${seconds} s`,
-			signal,
+		const seconds = limits.calls.files;
+		const until = Date.now() + seconds * 1000;
+		const late = `files took longer than ${seconds} s`;
+		return hosted.files()(call, [`/files/${name}`, ...args], (pending) =>
+			within(pending, (until - Date.now()) / 1000, late, signal),
 		);
 	}
 
@@ -195,11 +195,7 @@ export function Preview({
 		signal = stopping.current.signal,
 	) {
 		try {
-			await bounded(
-				"write_file",
-				hosted.write_file([name, content], {}),
-				signal,
-			);
+			await onFile("Path.write_text", name, [content], signal);
 		} catch (error) {
 			return callFailed("upload", error);
 		}
@@ -266,11 +262,7 @@ export function Preview({
 			const { signal } = stopping.current;
 			let content: unknown;
 			try {
-				content = await bounded(
-					"read_file",
-					hosted.read_file([name], {}),
-					signal,
-				);
+				content = await onFile("Path.read_text", name, [], signal);
 			} catch (error) {
 				if (current === generation.current) {
 					setFailure(callFailed("download", error));

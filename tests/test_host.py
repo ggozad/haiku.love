@@ -15,24 +15,12 @@ def app(grants: Grants = Grants(), files: dict[str, str] = {}) -> App:
 def test_the_host_answers_every_host_name():
     host = Host(Fixture(), app())
 
-    assert set(host.functions()) == {
-        "read_file",
-        "write_file",
-        "list_files",
-        "fetch",
-        "complete",
-    }
+    assert set(host.functions()) == {"fetch", "complete"}
 
 
 @pytest.mark.parametrize(
     ("name", "args"),
-    [
-        ("read_file", ("a.txt",)),
-        ("write_file", ("a.txt", "x")),
-        ("list_files", ()),
-        ("fetch", ("https://a.example",)),
-        ("complete", ("hi",)),
-    ],
+    [("fetch", ("https://a.example",)), ("complete", ("hi",))],
 )
 def test_an_ungranted_function_is_not_defined_and_recorded(
     name: str, args: tuple[str, ...]
@@ -42,62 +30,6 @@ def test_an_ungranted_function_is_not_defined_and_recorded(
     with pytest.raises(NameError, match=f"name '{name}' is not defined"):
         host.functions()[name](*args)
     assert host.refused == [f"{name}: not granted"]
-
-
-def test_files_start_from_the_fixture_and_take_writes():
-    host = Host(Fixture(files={"a.txt": "one"}), app(Grants(files=True)))
-    functions = host.functions()
-
-    functions["write_file"]("b.txt", "two")
-
-    assert functions["read_file"]("a.txt") == "one"
-    assert host.files == {"a.txt": "one", "b.txt": "two"}
-
-
-def test_the_host_copies_the_fixture_files():
-    fixture = Fixture(files={"a.txt": "one"})
-
-    Host(fixture, app(Grants(files=True))).functions()["write_file"]("a.txt", "two")
-
-    assert fixture.files == {"a.txt": "one"}
-
-
-def test_a_starting_file_is_read_until_a_file_of_its_name_is_written():
-    host = Host(Fixture(), app(Grants(files=True), files={"a.txt": "start"}))
-    functions = host.functions()
-
-    assert functions["read_file"]("a.txt") == "start"
-    assert host.files == {}
-    functions["write_file"]("a.txt", "written")
-    assert functions["read_file"]("a.txt") == "written"
-
-
-def test_a_stored_file_comes_before_a_starting_one():
-    host = Host(
-        Fixture(files={"a.txt": "stored"}),
-        app(Grants(files=True), files={"a.txt": "start"}),
-    )
-
-    assert host.functions()["read_file"]("a.txt") == "stored"
-
-
-def test_list_files_names_the_written_and_starting_files_in_order():
-    host = Host(
-        Fixture(files={"b.txt": "stored"}),
-        app(Grants(files=True), files={"c.txt": "start", "b.txt": "start"}),
-    )
-    functions = host.functions()
-
-    functions["write_file"]("a.txt", "written")
-
-    assert functions["list_files"]() == ["a.txt", "b.txt", "c.txt"]
-
-
-def test_reading_a_missing_file_raises():
-    host = Host(Fixture(), app(Grants(files=True)))
-
-    with pytest.raises(FileNotFoundError, match="a.txt"):
-        host.functions()["read_file"]("a.txt")
 
 
 def test_fetch_answers_from_the_fixture():
@@ -160,6 +92,20 @@ def test_an_app_reads_its_files_written_and_starting():
 
     assert call(host, "Path.read_text", "/files/a.txt") == "written"
     assert call(host, "Path.read_text", "/files/b.txt") == "start"
+
+
+def test_a_written_file_comes_before_a_starting_one():
+    host = Host(Fixture(files={"a.txt": "stored"}), app(FILES, {"a.txt": "start"}))
+
+    assert call(host, "Path.read_text", "/files/a.txt") == "stored"
+
+
+def test_the_host_copies_the_fixture_files():
+    fixture = Fixture(files={"a.txt": "one"})
+
+    call(Host(fixture, app(FILES)), "Path.write_text", "/files/a.txt", "two")
+
+    assert fixture.files == {"a.txt": "one"}
 
 
 def test_reading_a_missing_app_file_raises_file_not_found():

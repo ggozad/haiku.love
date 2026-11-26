@@ -12,12 +12,16 @@ app:
     - {id: load, component: Button, child: load_label, action: {event: {name: load}}}
   handlers:
     save: |
+      from pathlib import Path
+
       def handle(state, event):
-          write_file("note.txt", event["note"])
+          Path("/files/note.txt").write_text(event["note"])
           return {**state, "saved": True}
     load: |
+      from pathlib import Path
+
       def handle(state, event):
-          return {**state, "note": read_file("note.txt")}
+          return {**state, "note": Path("/files/note.txt").read_text()}
   grants: {files: true}
 script:
   - {fill: /note, value: buy milk}

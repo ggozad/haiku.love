@@ -165,10 +165,14 @@ async def test_the_prompt_carries_the_description_and_what_may_be_granted(
     ]
     assert isinstance(prompt, str)
     assert "A notes app" in prompt
-    assert "read_file(path: str) -> str" in prompt
-    assert "write_file(path: str, content: str) -> None" in prompt
-    assert "list_files() -> list[str]" in prompt
+    assert "in the directory /files" in prompt
+    assert "from pathlib import Path" in prompt
+    assert 'Path("/files/notes.txt").read_text()' in prompt
+    assert 'open("/files/log.txt", "a")' in prompt
+    assert '[p.name for p in Path("/files").iterdir()]' in prompt
+    assert "read_file" not in prompt
     assert "A FileUpload lets the user give the app a text file" in prompt
+    assert 'reads "/files/" + that name' in prompt
     assert '"files": true' in prompt
     assert "fetch(url: str) -> str" in prompt
     assert "https://a.example, https://b.example" in prompt
@@ -190,7 +194,7 @@ async def test_the_prompt_says_when_no_function_is_granted(pool: AsyncMonty):
     [prompt] = [
         part.content for part in seen[0][0].parts if isinstance(part, UserPromptPart)
     ]
-    assert "No host functions" in str(prompt)
+    assert "Nothing is available, so the app has no grants." in str(prompt)
 
 
 async def test_an_invalid_app_is_sent_back_with_its_errors(pool: AsyncMonty):
@@ -281,6 +285,13 @@ def test_both_prompts_say_how_an_app_declares_grants_and_starting_files():
     assert "`files`" in INSTRUCTIONS
     assert "<grants>" in EXPRESS_INSTRUCTIONS
     assert "<files>" in EXPRESS_INSTRUCTIONS
+
+
+def test_both_prompts_let_handlers_import_pathlib():
+    for instructions in (INSTRUCTIONS, EXPRESS_INSTRUCTIONS):
+        assert "json, math, re, datetime, collections, itertools and pathlib" in (
+            instructions
+        )
 
 
 def test_the_prompts_example_is_the_todo_app():

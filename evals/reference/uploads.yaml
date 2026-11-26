@@ -16,7 +16,9 @@ components:
       name: uploaded
 handlers:
   uploaded: |
+    from pathlib import Path
+
     def handle(state, event):
-        return {**state, "names": list_files()}
+        return {**state, "names": [p.name for p in Path("/files").iterdir()]}
 grants:
   files: true

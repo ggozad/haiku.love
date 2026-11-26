@@ -230,7 +230,7 @@ describe("Preview", () => {
 	test("runs host calls on the host it is given, as the app's grants allow", async () => {
 		const app: App = {
 			...counter(
-				"def handle(state, event):\n    write_file('n.txt', 'one')\n    return {**state, 'count': len(read_file('n.txt'))}\n",
+				"def handle(state, event):\n    open('/files/n.txt', 'w').write('one')\n    return {**state, 'count': len(open('/files/n.txt').read())}\n",
 			),
 			grants: { files: true },
 		};
@@ -299,7 +299,7 @@ describe("Preview's start hook", () => {
 		hooks: { start: hook },
 	});
 	const COUNTING = hooked(
-		`${SLOW}def handle(state, event):\n    time.sleep(0.3)\n    n = int(read_file('n')) + 1\n    write_file('n', str(n))\n    return {**state, 'count': n}\n`,
+		`${SLOW}def handle(state, event):\n    time.sleep(0.3)\n    n = int(open('/files/n').read()) + 1\n    open('/files/n', 'w').write(str(n))\n    return {**state, 'count': n}\n`,
 	);
 
 	test("starts from the state the hook gives, inert while it runs", async () => {
@@ -399,7 +399,7 @@ describe("Preview's start hook", () => {
 		const host = new FixtureHost({});
 		const app: App = {
 			...counter(
-				`${SLOW}def handle(state, event):\n    time.sleep(0.3)\n    write_file('pressed', 'yes')\n    return state\n`,
+				`${SLOW}def handle(state, event):\n    time.sleep(0.3)\n    open('/files/pressed', 'w').write('yes')\n    return state\n`,
 			),
 			grants: { files: true },
 		};
@@ -521,7 +521,7 @@ describe("Preview's files", () => {
 
 	const QUICK = {
 		...HOST_LIMITS,
-		calls: { ...HOST_LIMITS.calls, read_file: 0.1, write_file: 0.1 },
+		calls: { ...HOST_LIMITS.calls, files: 0.1 },
 	};
 	const never = () => new Promise<never>(() => {});
 	const late = <T,>(value: T) =>
@@ -535,7 +535,7 @@ describe("Preview's files", () => {
 		await choose("A long text.");
 
 		await screen.findByText(
-			"upload: TimeoutError: write_file took longer than 0.1 s",
+			"upload: TimeoutError: files took longer than 0.1 s",
 		);
 		expect(host.prompts).toEqual([]);
 		expect(state().file).toBe("");
@@ -551,7 +551,7 @@ describe("Preview's files", () => {
 		);
 
 		await screen.findByText(
-			"download: TimeoutError: read_file took longer than 0.1 s",
+			"download: TimeoutError: files took longer than 0.1 s",
 		);
 	});
 
@@ -687,7 +687,7 @@ describe("Preview's files", () => {
 			await screen.findByRole("button", { name: "Save the summary" }),
 		);
 
-		await screen.findByText("download: FileNotFoundError: summary.txt");
+		await screen.findByText("download: FileNotFoundError: /files/summary.txt");
 	});
 });
 
@@ -835,7 +835,7 @@ describe("Preview's driver", () => {
 				host={host}
 				limits={{
 					...HOST_LIMITS,
-					calls: { ...HOST_LIMITS.calls, write_file: 0.1 },
+					calls: { ...HOST_LIMITS.calls, files: 0.1 },
 				}}
 				onDriver={(d) => {
 					found = d;
@@ -851,7 +851,7 @@ describe("Preview's driver", () => {
 
 		expect(played.failure).toMatchObject({
 			handler: "upload",
-			message: "TimeoutError: write_file took longer than 0.1 s",
+			message: "TimeoutError: files took longer than 0.1 s",
 		});
 	});
 

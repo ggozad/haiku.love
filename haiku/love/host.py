@@ -7,7 +7,7 @@ from pydantic_monty import NOT_HANDLED, MontyFileHandle
 
 from haiku.love.app import FILE_NAME, App, origin
 
-HostFunction = Literal["read_file", "write_file", "list_files", "fetch", "complete"]
+HostFunction = Literal["fetch", "complete"]
 FILES = PurePosixPath("/files")
 # The calls that also answer for /files itself.
 DIRECTORY_CALLS = {"Path.iterdir", "Path.exists", "Path.is_file", "Path.is_dir"}
@@ -37,7 +37,7 @@ class Fixture(BaseModel):
 # ponytail: the fakes answer at once, so host calls carry no deadline here.
 # Real I/O and its deadlines live in the browser runtime.
 class Host:
-    """Deterministic host functions for one run of an app, refusing and recording what its grants do not allow."""
+    """Deterministic host functions and files for one run of an app, refusing and recording what its grants do not allow."""
 
     def __init__(self, fixture: Fixture, app: App) -> None:
         self.files = dict(fixture.files)
@@ -51,9 +51,6 @@ class Host:
     def functions(self) -> dict[str, Callable[..., Any]]:
         """Every host name, so a call to an ungranted one is recorded too."""
         every: dict[str, tuple[bool, Callable[..., Any]]] = {
-            "read_file": (self.grants.files, self.read_file),
-            "write_file": (self.grants.files, self.write_file),
-            "list_files": (self.grants.files, self.list_files),
             "fetch": (bool(self.grants.fetch), self.fetch),
             "complete": (self.grants.complete, self.complete),
         }
@@ -68,19 +65,6 @@ class Host:
             raise NameError(f"name '{name}' is not defined")
 
         return refuse
-
-    def read_file(self, path: str) -> str:
-        if path in self.files:
-            return self.files[path]
-        if path in self._starting:
-            return self._starting[path]
-        raise FileNotFoundError(path)
-
-    def write_file(self, path: str, content: str) -> None:
-        self.files[path] = content
-
-    def list_files(self) -> list[str]:
-        return sorted({**self._starting, **self.files})
 
     def fetch(self, url: str) -> str:
         if origin(url) not in self.grants.fetch:
@@ -117,7 +101,9 @@ class Host:
             raise denied
         if path == FILES and name in DIRECTORY_CALLS:
             if name == "Path.iterdir":
-                return [FILES / file for file in self.list_files()]
+                return [
+                    FILES / file for file in sorted({**self._starting, **self.files})
+                ]
             return name != "Path.is_file"
         if path.parent != FILES or not FILE_NAME.fullmatch(path.name):
             self.refused.append(f"files: {path} is not an app file")

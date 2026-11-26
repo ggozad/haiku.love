@@ -26,15 +26,17 @@ after 120 s: a step already running finishes within its handler's budget, and
 the browser answers with the steps taken and "ran out of time".
 
 An app declares its grants, `{"files": true, "fetch": ["https://api.example.com"],
-"complete": true}`, and may carry starting files. A handler calls the granted
-host functions plainly: `read_file(path)`, `write_file(path, content)`,
-`list_files()` for the sorted names of the app's files, starting files
-included, `fetch(url)` for a GET from a granted origin, and `complete(prompt)`. A
-function the app is not granted is not defined. Each call has its own limit
-(files 5 s, fetch 10 s, complete 60 s) and a handler 90 s in all. In the chat,
+"complete": true}`, and may carry starting files. An app granted files keeps
+them in one directory, `/files`, and a handler reads, writes, appends to and
+lists them with `pathlib` or `open()`: `Path("/files/notes.txt").read_text()`,
+`open("/files/log.txt", "a")`, `Path("/files").iterdir()`. Starting files are
+there until a write replaces them. A handler calls the granted host functions
+plainly: `fetch(url)` for a GET from a granted origin, and `complete(prompt)`.
+A function the app is not granted is not defined, and without the files grant
+every file call raises `PermissionError`. Each call has its own limit (files 5
+s, fetch 10 s, complete 60 s) and a handler 90 s in all. In the chat,
 an app's files belong to the session: they stay through every change to the
-app and go with a start-over, and a read of a name never written gets the
-app's starting file. `fetch` and `complete` go through the server. A fetch
+app and go with a start-over. `fetch` and `complete` go through the server. A fetch
 reaches only the app's granted origins, over http or https, at a public
 address: loopback, private, link-local, CGNAT and tailnet, and multicast
 addresses are refused unless `fetch_allow` in `haiku.love.yaml` names the
@@ -44,8 +46,8 @@ each redirect is checked the same way. `complete` asks the model named by
 
 An app may carry a start hook, `"hooks": {"start": ...}`: a handler run on
 the initial data each time the app starts from it, in a new preview, after
-Reset and when an exported app loads, with an empty event and the app's
-host functions. Its result is the state the app starts with. A preview that
+Reset and when an exported app loads, with an empty event, the app's
+files and its host functions. Its result is the state the app starts with. A preview that
 reopens with the user's data runs no hook.
 
 An app granted files can take a text file from the user and give one back.

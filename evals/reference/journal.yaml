@@ -26,7 +26,8 @@ components:
 handlers:
   append: |
     def handle(state, event):
-        write_file("journal.txt", read_file("journal.txt") + event["entry"] + "\n")
+        with open("/files/journal.txt", "a") as f:
+            f.write(event["entry"] + "\n")
         return {**state, "entry": ""}
 grants:
   files: true

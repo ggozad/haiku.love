@@ -345,7 +345,7 @@ async def test_the_instructions_say_what_the_app_on_screen_may_reach(
     [seen] = instructions(said)
     assert seen is not None
     assert (
-        "It may use its files, fetch from https://a.example, and ask a language model."
+        "It may use its files in /files, fetch from https://a.example, and ask a language model."
     ) in seen
 
 

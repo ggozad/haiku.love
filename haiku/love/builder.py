@@ -28,9 +28,6 @@ from haiku.love.host import HostFunction
 ANY_ORIGIN = "*"
 
 SIGNATURES: dict[HostFunction, str] = {
-    "read_file": "read_file(path: str) -> str: the file's content",
-    "write_file": "write_file(path: str, content: str) -> None",
-    "list_files": "list_files() -> list[str]: the names of the app's files",
     "fetch": "fetch(url: str) -> str: the response body",
     "complete": "complete(prompt: str) -> str: a language model's reply",
 }
@@ -86,7 +83,7 @@ PLACEMENT = """\
 LOGIC = """\
 The logic:
 - A handler is Python source that defines `def handle(state, event):`. `state` is the current data model, `event` the button's context. It returns the new data model, a JSON object holding every key the app needs, e.g. `return {**state, "count": state["count"] + 1}`.
-- Handlers run in a sandbox: plain Python, where only json, math, re, datetime, collections and itertools can be imported, and a module must be imported before it is used. Call the host functions you are given like ordinary functions, never with `await`.
+- Handlers run in a sandbox: plain Python, where only json, math, re, datetime, collections, itertools and pathlib can be imported, and a module must be imported before it is used. Call the host functions you are given like ordinary functions, never with `await`.
 - Not supported: class inheritance, generators and `yield`. A generator expression gives a list, so find an item with a `for` loop, not `next(...)`.
 """
 
@@ -96,9 +93,9 @@ You build small apps. An app has these parts:
 - `data`: the app's initial data model, a JSON object.
 - `components`: the app's interface, one A2UI {PROTOCOL_VERSION} surface as a flat list of components in the catalog below. One component has the id "root", and every other component is reached from it through "child" or "children".
 - `handlers`: the app's logic, one Python program per action.
-- `grants`, only when the handlers call host functions: the ones they call, e.g. {{"files": true, "fetch": ["https://api.example.com"], "complete": true}}.
+- `grants`, only when the handlers use the app's files or call host functions: what they use, e.g. {{"files": true, "fetch": ["https://api.example.com"], "complete": true}}.
 - `files`, only when the app starts with files: each file's name and its text.
-- `hooks`, only when the app's starting data comes from its host functions, e.g. its files: {{"start": "<handler source>"}}, a handler run on the initial data each time the app starts, with an empty event.
+- `hooks`, only when the app's starting data comes from its files or host functions: {{"start": "<handler source>"}}, a handler run on the initial data each time the app starts, with an empty event.
 
 The interface:
 - Show values from the data model by binding to them, e.g. {{"@path": "/title"}}. Never copy values into the components.
@@ -129,13 +126,13 @@ the initial data model, a JSON object
 the Python for one action; one section per action the interface sends
 </handler>
 <grants>
-only when the handlers call host functions: the ones they call, as JSON, e.g. {{"files": true, "fetch": ["https://api.example.com"], "complete": true}}
+only when the handlers use the app's files or call host functions: what they use, as JSON, e.g. {{"files": true, "fetch": ["https://api.example.com"], "complete": true}}
 </grants>
 <files>
 only when the app starts with files: each file's name and its text, as a JSON object
 </files>
 <hook name="start">
-only when the app's starting data comes from its host functions, e.g. its files: a handler run on the initial data each time the app starts, with an empty event
+only when the app's starting data comes from its files or host functions: a handler run on the initial data each time the app starts, with an empty event
 </hook>
 
 The interface:
@@ -206,14 +203,14 @@ def builder(
 
 
 def prompt(description: str, grants: Grants) -> str:
-    """The builder's request: the app's description and the host functions it may be granted, fetch from ANY_ORIGIN meaning from any."""
+    """The builder's request: the app's description and what it may be granted, its files and host functions, fetch from ANY_ORIGIN meaning from any."""
     offered = []
     if grants.files:
         offered.append(
-            f'- {SIGNATURES["read_file"]}, {SIGNATURES["write_file"]}, and {SIGNATURES["list_files"]}. Declare "files": true.'
+            '- The app\'s files, in the directory /files: read, write, append to and list them with open() or `from pathlib import Path` on "/files/<name>", e.g. Path("/files/notes.txt").read_text(), open("/files/log.txt", "a") and [p.name for p in Path("/files").iterdir()]. A name has letters, digits, ".", "_" and "-", and starts with a letter or digit. Declare "files": true.'
         )
         offered.append(
-            "- A FileUpload lets the user give the app a text file: it stores the file under its name, writes the name to the path its value is bound to, and sends its action, whose handler reads the file with read_file. A FileDownload saves the app's file it names to the user's computer."
+            "- A FileUpload lets the user give the app a text file: it stores the file under its name, writes the name to the path its value is bound to, and sends its action, whose handler reads \"/files/\" + that name. A FileDownload saves the app's file it names to the user's computer."
         )
     if grants.fetch:
         where = (
@@ -227,9 +224,9 @@ def prompt(description: str, grants: Grants) -> str:
     if grants.complete:
         offered.append(f'- {SIGNATURES["complete"]}. Declare "complete": true.')
     if not offered:
-        return f"{description}\n\nNo host functions are available, so the app has no grants."
+        return f"{description}\n\nNothing is available, so the app has no grants."
     lines = "\n".join(offered)
-    return f"{description}\n\nHost functions the app may use, each declared in its grants:\n{lines}\nDeclare only what the handlers call."
+    return f"{description}\n\nWhat the app may use, each declared in its grants:\n{lines}\nDeclare only what the handlers use."
 
 
 def edit_description(

@@ -236,8 +236,8 @@ describe("act's host functions", () => {
 		});
 		const source =
 			"def handle(state, event):\n" +
-			"    write_file('b.txt', read_file('a.txt') + '!')\n" +
-			"    return {'b': read_file('b.txt'), 'f': fetch('https://a.example/x'), 'c': complete('hi')}\n";
+			"    open('/files/b.txt', 'w').write(open('/files/a.txt').read() + '!')\n" +
+			"    return {'b': open('/files/b.txt').read(), 'f': fetch('https://a.example/x'), 'c': complete('hi')}\n";
 
 		const result = await run(
 			source,
@@ -381,31 +381,29 @@ describe("act's host functions", () => {
 	});
 
 	test("binds keyword arguments by name, as Python does", async () => {
-		const host = new FixtureHost({});
+		const host = new FixtureHost({ completions: ["one"] });
 		const source =
 			"def handle(state, event):\n" +
-			"    write_file('a.txt', content='one')\n" +
-			"    return {'a': read_file(path='a.txt')}\n";
+			"    return {'a': complete(prompt='one')}\n";
 
-		expect(await run(source, { files: true }, host)).toEqual({ a: "one" });
+		expect(await run(source, { complete: true }, host)).toEqual({ a: "one" });
 	});
 
 	test.each([
-		["read_file()", "read_file() takes 1 arguments: path"],
-		["read_file('a', 'b')", "read_file() takes 1 arguments: path"],
-		["write_file('a.txt')", "write_file() takes 2 arguments: path, content"],
+		["complete()", "complete() takes 1 arguments: prompt"],
+		["complete('a', 'b')", "complete() takes 1 arguments: prompt"],
 		[
-			"read_file(name='a.txt')",
-			"read_file() got an unexpected keyword argument 'name'",
+			"complete(name='a')",
+			"complete() got an unexpected keyword argument 'name'",
 		],
 		[
-			"read_file('a.txt', path='b.txt')",
-			"read_file() got an unexpected keyword argument 'path'",
+			"complete('a', prompt='b')",
+			"complete() got an unexpected keyword argument 'prompt'",
 		],
 	])("raises TypeError for %s", async (call, message) => {
 		const result = failed(
 			await run(`def handle(state, event):\n    return {'x': ${call}}\n`, {
-				files: true,
+				complete: true,
 			}),
 		);
 
@@ -421,20 +419,20 @@ describe("act's host functions", () => {
 	});
 
 	test("starts no host call once the handler's budget is spent", async () => {
-		const host = new FixtureHost({});
+		const host = new FixtureHost({ completions: ["reply"] });
 		const source =
 			"def handle(state, event):\n" +
 			"    try:\n" +
-			"        write_file('a.txt', 'x')\n" +
+			"        complete('hi')\n" +
 			"    except TimeoutError as error:\n" +
 			"        return {'late': str(error)}\n";
 
-		const result = await run(source, { files: true }, host, {
+		const result = await run(source, { complete: true }, host, {
 			limits: { calls: HOST_LIMITS.calls, handler: 0 },
 		});
 
 		expect(result).toEqual({ late: "the handler took longer than 0 s" });
-		expect(host.files).toEqual({});
+		expect(host.prompts).toEqual([]);
 	});
 
 	test("raises TimeoutError in the handler for a sleep past its budget", async () => {
@@ -471,11 +469,11 @@ describe("act's host functions", () => {
 	});
 
 	test("calls a host function through another name, as Python does", async () => {
-		const host = new FixtureHost({ files: { "a.txt": "one" } });
+		const host = new FixtureHost({ completions: ["one"] });
 		const source =
-			"def handle(state, event):\n    read = read_file\n    return {'a': read('a.txt')}\n";
+			"def handle(state, event):\n    ask = complete\n    return {'a': ask('hi')}\n";
 
-		expect(await run(source, { files: true }, host)).toEqual({ a: "one" });
+		expect(await run(source, { complete: true }, host)).toEqual({ a: "one" });
 	});
 
 	test("lets go of the stop signal once a call times out", async () => {
@@ -676,7 +674,7 @@ describe("start", () => {
 
 	test("runs the hook on the initial data with an empty event and the app's host", async () => {
 		const app = starting(
-			"def handle(state, event):\n    return {**state, 'event': event, 'log': read_file('log.txt')}\n",
+			"def handle(state, event):\n    return {**state, 'event': event, 'log': open('/files/log.txt').read()}\n",
 		);
 
 		expect(await begin(app)).toEqual({ count: 1, event: {}, log: "one" });

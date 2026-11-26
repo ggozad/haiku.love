@@ -2,12 +2,7 @@ import { MontyFileHandle } from "@pydantic/monty/wasm";
 import { type App, FILE_NAME, origin } from "./app";
 import { type Backend, HostCallFailed } from "./backend";
 
-export type HostName =
-	| "read_file"
-	| "write_file"
-	| "list_files"
-	| "fetch"
-	| "complete";
+export type HostName = "fetch" | "complete";
 
 /** The host functions a handler calls. Each resolves to what the handler gets, or rejects with a HostError. */
 export interface Host {
@@ -142,9 +137,6 @@ async function failing<T>(call: () => Promise<T>): Promise<T> {
 
 /** Each host function's parameters, by name. */
 export const PARAMETERS: Record<HostName, string[]> = {
-	read_file: ["path"],
-	write_file: ["path", "content"],
-	list_files: [],
 	fetch: ["url"],
 	complete: ["prompt"],
 };
@@ -207,22 +199,6 @@ export function granted(app: App, host: Host, refused: string[] = []): Calls {
 			return run(argumentsOf(name, args, kwargs) as string[]);
 		};
 	return {
-		read_file: callable("read_file", files, async ([path]) => {
-			try {
-				return await host.read_file(path);
-			} catch (error) {
-				const missing =
-					error instanceof HostError && error.name === "FileNotFoundError";
-				if (missing && Object.hasOwn(starting, path)) return starting[path];
-				throw error;
-			}
-		}),
-		write_file: callable("write_file", files, ([path, content]) =>
-			host.write_file(path, content),
-		),
-		list_files: callable("list_files", files, async () =>
-			Object.keys({ ...starting, ...(await host.list()) }).sort(),
-		),
 		fetch: callable("fetch", fetch.length > 0, async ([url]) => {
 			const found = origin(String(url));
 			if (found === undefined || !fetch.includes(found)) {

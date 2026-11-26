@@ -24,8 +24,11 @@ components:
     '@path': /summary
 handlers:
   summarize: |
+    from pathlib import Path
+
     def handle(state, event):
-        summary = complete("Summarize this text:\n" + read_file(event["file"]))
+        text = Path("/files/" + event["file"]).read_text()
+        summary = complete("Summarize this text:\n" + text)
         return {**state, "summary": summary}
 grants:
   files: true

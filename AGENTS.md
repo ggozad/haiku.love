@@ -4,7 +4,8 @@ An open-source app builder that runs on small, open-weight models. A user
 describes an app in chat, an agent builds it, and the app can be exported and
 shipped. Built on Pydantic AI, AG-UI, A2UI and Monty, with a Next.js frontend.
 
-An app is A2UI surfaces, Monty programs and the host functions it is granted.
+An app is A2UI surfaces, Monty programs, and the files and host functions it
+is granted.
 Apps run in the browser, in the builder's preview and once exported: the
 renderer, Monty's WebAssembly build and the host functions in TypeScript. The
 Python backend runs the builder agent.
@@ -32,7 +33,7 @@ haiku/                   # NO __init__.py (implicit namespace package)
 └── love/
     ├── config.py        # Config: named models from haiku.love.yaml, app_model (complete's model, the chat's when unset), fetch_allow (hosts fetched at addresses that are not public), unknown fields rejected; load_config()
     ├── app.py           # CATALOG: the basic catalog derived with FileUpload and FileDownload under a haiku.love id; App: data, one A2UI surface, a Monty handler per action, its Grants (files, fetch origins, complete), starting files and `start` hook; validation_errors(), A2UI errors one line per problem, components placed more than once (a Modal's trigger listed elsewhere too), origins and file names (tests/grants.yaml, shared with app.ts), file components without the files grant; file_name(), an upload's stored name; origin(), beyond(); LIMITS
-    ├── host.py          # Host: deterministic read_file/write_file/list_files/fetch/complete from a Fixture, as the App's grants allow: an ungranted name a NameError, a fetch outside the origins a PermissionError, each recorded in `refused`; starting files read when nothing was written and listed with the written ones; the prompts sent to complete; Host.os, Monty's OS hook answering the app's files in /files
+    ├── host.py          # Host: deterministic fetch/complete from a Fixture and the app's files in /files through Host.os, Monty's OS hook, as the App's grants allow: an ungranted name a NameError, a fetch outside the origins a PermissionError, a file call without the grant a PermissionError, each recorded in `refused`; starting files read when nothing was written and listed with the written ones; the prompts sent to complete
     ├── runtime.py       # act(): one handler in Monty, the host's functions and its OS hook, the new state or HandlerFailed; start(): the state the app starts with, its start hook run on the initial data
     ├── interaction.py   # play(): from the start hook's state, Fill/Press/Upload steps through a2ui-core's headless renderer, Press on Buttons only, `within` a container or expecting `disabled`, Upload through the FileUpload bound to a path; the state per step; NotReachable, Rejected
     ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; prompt(), build(), edit_description() (the current app as the route writes it, then the change), retry_text(), rejection(); INSTRUCTIONS (JSON modes) and EXPRESS_INSTRUCTIONS share LOGIC; EXAMPLE (the todo app)
@@ -132,8 +133,8 @@ tests/apps/              # hand-written apps with a script, a fixture and the ex
   SDK compiles it to A2UI JSON. Every surface passes strict validation before
   the client sees it.
 - **Logic:** Monty. An app's logic runs as Python in the Monty sandbox, and
-  its only I/O is the host functions it is granted (files, network, a model and
-  the like). Apps run on `@pydantic/monty/wasm`. The backend checks programs
+  its only I/O is what it is granted: its files in `/files`, and host functions
+  for the network, a model and the like. Apps run on `@pydantic/monty/wasm`. The backend checks programs
   with `pydantic-monty`.
 - **Models:** open-weight models behind an OpenAI-compatible API (vLLM,
   Ollama), from `gemma4:e4b` up to 120B. Qwen3.8-27B is the main target,

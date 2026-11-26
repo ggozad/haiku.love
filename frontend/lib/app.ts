@@ -13,7 +13,7 @@ import { z } from "zod";
 export type State = Record<string, unknown>;
 export type Component = Record<string, unknown>;
 
-/** The host functions an app may call: read_file and write_file, fetch from these origins, complete. */
+/** What an app may use: its files in /files, fetch from these origins, complete. */
 export interface Grants {
 	files?: boolean;
 	fetch?: string[];

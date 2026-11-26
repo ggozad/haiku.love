@@ -189,7 +189,7 @@ def prefix(component: dict[str, Any], path: str) -> str:
 
 def reach(grants: Grants) -> str:
     """What an app's grants let it reach, as a sentence, or nothing."""
-    parts = (["its files"] if grants.files else []) + (
+    parts = (["its files in /files"] if grants.files else []) + (
         [f"fetch from {', '.join(grants.fetch)}"] if grants.fetch else []
     )
     if grants.complete:

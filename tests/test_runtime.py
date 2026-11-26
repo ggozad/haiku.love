@@ -37,15 +37,13 @@ async def test_act_leaves_the_given_state_alone(pool: AsyncMonty):
 
 async def test_act_reaches_granted_host_functions(pool: AsyncMonty):
     host = Host(
-        Fixture(),
-        App(data={}, components=[], handlers={}, grants=Grants(files=True)),
+        Fixture(completions=["hi"]),
+        App(data={}, components=[], handlers={}, grants=Grants(complete=True)),
     )
-    source = (
-        "def handle(state, event):\n    write_file('a.txt', 'hi')\n    return state\n"
-    )
+    source = "def handle(state, event):\n    return {'reply': complete('hello')}\n"
 
-    assert await run(pool, source, host) == {"count": 1}
-    assert host.files == {"a.txt": "hi"}
+    assert await run(pool, source, host) == {"reply": "hi"}
+    assert host.prompts == ["hello"]
 
 
 async def test_an_unknown_action_fails(pool: AsyncMonty):
@@ -120,14 +118,12 @@ async def test_a_host_function_is_called_through_another_name(pool: AsyncMonty):
         data={},
         components=[],
         handlers={
-            "go": "def handle(state, event):\n    read = read_file\n    return {'a': read('a.txt')}\n"
+            "go": "def handle(state, event):\n    ask = complete\n    return {'a': ask('hi')}\n"
         },
-        grants=Grants(files=True),
+        grants=Grants(complete=True),
     )
 
-    result = await act(
-        pool, app, {}, "go", {}, Host(Fixture(files={"a.txt": "one"}), app)
-    )
+    result = await act(pool, app, {}, "go", {}, Host(Fixture(completions=["one"]), app))
 
     assert result == {"a": "one"}
 
@@ -161,7 +157,7 @@ async def test_a_start_hook_reads_the_apps_files(pool: AsyncMonty):
         grants=Grants(files=True),
         files={"log.txt": "one"},
         hooks={
-            "start": "def handle(state, event):\n    return {'log': read_file('log.txt')}\n"
+            "start": "def handle(state, event):\n    return {'log': open('/files/log.txt').read()}\n"
         },
     )
 

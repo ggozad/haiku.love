@@ -173,7 +173,7 @@ async def play(
                 step=index, message=f"the file is over {MAX_FILE_BYTES} bytes"
             )
         name = file_name(step.name)
-        host.functions()["write_file"](name, step.content)
+        host.files[name] = step.content
         uploads[0].props["value"].set(name)
         return await send(index, uploads[0], names[uploads[0].component_id])
 

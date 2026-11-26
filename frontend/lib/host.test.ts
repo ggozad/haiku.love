@@ -65,9 +65,6 @@ describe("FixtureHost", () => {
 
 describe("granted", () => {
 	test.each([
-		["read_file", ["a.txt"]],
-		["write_file", ["a.txt", "x"]],
-		["list_files", []],
 		["fetch", ["https://a.example"]],
 		["complete", ["hi"]],
 	] as const)(
@@ -93,13 +90,10 @@ describe("granted", () => {
 			completions: ["reply"],
 		});
 		const host = granted(
-			app({ files: true, fetch: ["https://a.example"], complete: true }),
+			app({ fetch: ["https://a.example"], complete: true }),
 			fixture,
 		);
 
-		await host.write_file(["a.txt", "one"], {});
-
-		expect(await host.read_file(["a.txt"], {})).toBe("one");
 		expect(await host.fetch(["https://a.example/x"], {})).toBe("body");
 		expect(await host.complete(["hi"], {})).toBe("reply");
 	});
@@ -126,36 +120,6 @@ describe("granted", () => {
 		},
 	);
 
-	test("reads a starting file until a file of its name is written", async () => {
-		const host = granted(
-			app({ files: true }, { "a.txt": "start" }),
-			new FixtureHost({}),
-		);
-
-		expect(await host.read_file(["a.txt"], {})).toBe("start");
-		await host.write_file(["a.txt", "written"], {});
-		expect(await host.read_file(["a.txt"], {})).toBe("written");
-	});
-
-	test("lists the written and starting files by name, in order", async () => {
-		const host = granted(
-			app({ files: true }, { "c.txt": "start", "b.txt": "start" }),
-			new FixtureHost({ files: { "b.txt": "stored" } }),
-		);
-
-		await host.write_file(["a.txt", "written"], {});
-
-		expect(await host.list_files([], {})).toEqual(["a.txt", "b.txt", "c.txt"]);
-	});
-
-	test("still raises for a file that is neither written nor a starting file", async () => {
-		const host = granted(app({ files: true }), new FixtureHost({}));
-
-		expect((await raised(host.read_file(["a.txt"], {}))).name).toBe(
-			"FileNotFoundError",
-		);
-	});
-
 	test("refuses an ungranted call whatever its arguments, and records it", async () => {
 		const refused: string[] = [];
 		const host = granted(app(), new FixtureHost({}), refused);
@@ -166,12 +130,19 @@ describe("granted", () => {
 		expect(refused).toEqual(["fetch: not granted"]);
 	});
 
-	test("passes a read's other errors through", async () => {
+	test("passes a file read's other errors through", async () => {
 		const failing = new FixtureHost({});
 		failing.read_file = () => Promise.reject(new HostError("OSError", "down"));
-		const host = granted(app({ files: true }, { "a.txt": "start" }), failing);
+		const files = granted(
+			app({ files: true }, { "a.txt": "start" }),
+			failing,
+		).files();
 
-		expect((await raised(host.read_file(["a.txt"], {}))).name).toBe("OSError");
+		const error = await raised(
+			files("Path.read_text", ["/files/a.txt"], (call) => call),
+		);
+
+		expect(error.name).toBe("OSError");
 	});
 });
 

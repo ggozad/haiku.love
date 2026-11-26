@@ -12,13 +12,16 @@ app:
   handlers:
     add: |
       def handle(state, event):
-          log = read_file("log.txt") + event["entry"] + "\n"
-          write_file("log.txt", log)
+          with open("/files/log.txt", "a") as f:
+              f.write(event["entry"] + "\n")
+          with open("/files/log.txt") as f:
+              log = f.read()
           return {**state, "entry": "", "log": log}
   hooks:
     start: |
       def handle(state, event):
-          return {**state, "log": read_file("log.txt")}
+          with open("/files/log.txt") as f:
+              return {**state, "log": f.read()}
   grants: {files: true}
   files: {log.txt: "first\n"}
 script:

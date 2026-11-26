@@ -36,10 +36,12 @@ components:
 handlers:
   save: |
     def handle(state, event):
-        write_file("notes.txt", event["note"])
+        with open("/files/notes.txt", "w") as f:
+            f.write(event["note"])
         return state
   load: |
     def handle(state, event):
-        return {**state, "note": read_file("notes.txt")}
+        with open("/files/notes.txt") as f:
+            return {**state, "note": f.read()}
 grants:
   files: true

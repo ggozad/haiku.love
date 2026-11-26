@@ -75,7 +75,7 @@ MAX_FILE_BYTES = 64 * 1024
 
 
 class Grants(BaseModel):
-    """The host functions an app may call: read_file and write_file, fetch from these origins, complete."""
+    """What an app may use: its files in /files, fetch from these origins, complete."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
