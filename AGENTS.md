@@ -32,7 +32,7 @@ pnpm run check && pnpm run typecheck      # biome, tsc
 haiku/                   # NO __init__.py (implicit namespace package)
 └── love/
     ├── config.py        # Config: named models from haiku.love.yaml, app_model (complete's model, the chat's when unset), fetch_allow (hosts fetched at addresses that are not public), unknown fields rejected; load_config()
-    ├── app.py           # CATALOG: the basic catalog derived with FileUpload and FileDownload under a haiku.love id; App: data, one A2UI surface, a Monty handler per action, its Grants (files, fetch origins, complete), starting files and `start` hook; validation_errors(), A2UI errors one line per problem, components placed more than once (a Modal's trigger listed elsewhere too), origins and file names (tests/grants.yaml, shared with app.ts), file components without the files grant; file_name(), an upload's stored name; origin(), beyond(); LIMITS
+    ├── app.py           # CATALOG: the basic catalog derived with FileUpload, FileDownload and Chart under a haiku.love id; App: data, one A2UI surface, a Monty handler per action, its Grants (files, fetch origins, complete), starting files and `start` hook; validation_errors(), A2UI errors one line per problem, components placed more than once (a Modal's trigger listed elsewhere too), origins and file names (tests/grants.yaml, shared with app.ts), file components without the files grant, charts (tests/charts.yaml, shared with app.ts); file_name(), an upload's stored name; origin(), beyond(); LIMITS
     ├── host.py          # Host: deterministic fetch/complete from a Fixture and the app's files in /files through Host.os, Monty's OS hook, as the App's grants allow: an ungranted name a NameError, a fetch outside the origins a PermissionError, a file call without the grant a PermissionError, each recorded in `refused`; starting files read when nothing was written and listed with the written ones; the prompts sent to complete
     ├── runtime.py       # act(): one handler in Monty, the host's functions and its OS hook, the new state or HandlerFailed; start(): the state the app starts with, its start hook run on the initial data
     ├── interaction.py   # play(): from the start hook's state, Fill/Press/Upload steps through a2ui-core's headless renderer, Press on Buttons only, `within` a container or expecting `disabled`, Upload through the FileUpload bound to a path; the state per step; NotReachable, Rejected
@@ -57,7 +57,9 @@ frontend/                # Next.js; apps run in the browser
 │   ├── chat/            # after haiku.rag's chat: ChatPage (a session over HttpAgent, runs settled against the store, the app pane following the state, the preview's writes flushed before a message, the agent's app_steps taken on the preview and answered), MessageList, Activity, Composer, SessionMenu, Markdown
 │   ├── ui/              # shadcn/ui parts the chat uses, trimmed to what it uses
 │   ├── AppPane.tsx      # useOpening(): validationErrors() before opening, the latest open lands; AppPane: the errors or the Preview, its changes, presses and driver under the app's id
-│   ├── files.tsx        # FileUpload and FileDownload in React, reaching the preview through FilesContext; RENDERED, the app's catalog with them
+│   ├── files.tsx        # FileUpload and FileDownload in React, reaching the preview through FilesContext
+│   ├── chart.tsx        # Chart in React on Recharts: chartValue(), the values drawn, a gap or a left-out slice for one that is missing
+│   ├── rendered.ts      # RENDERED, the app's catalog with FileUpload, FileDownload and Chart in React
 │   └── Preview.tsx      # one app: A2uiSurface on RENDERED, uploads stored and downloads saved through its host, with Markdown from @a2ui/markdown-it, the start hook on a new app and at Reset (none when it resumes from live data), handlers through act() on its host as the grants allow, the user's presses and a Driver's steps one at a time, inert while one runs, the last failure, Reset (disabled while a driver runs) and the files; Reset and unmount stop a handler or the hook mid-call
 └── lib/
     ├── monty.ts         # useMonty(): the page's Monty pool, created in the browser
@@ -67,7 +69,7 @@ frontend/                # Next.js; apps run in the browser
     ├── proxy.ts         # proxy(): forwards a request to the backend, streaming both bodies; backendUrl() from HAIKU_LOVE_BACKEND_URL; route.test.ts checks /api/backend/* takes every method Backend sends
     ├── utils.ts         # cn(), for the shadcn/ui parts
     ├── host.ts          # Host: FixtureHost (as host.py) and SessionHost (the session's files, fetch and complete through the backend); granted(): the app's grants, refusals and starting files, arguments bound as Python binds them, and files(), one run's answers to the OS calls on /files, as Host.os, reading each file once
-    ├── app.ts           # App, LIMITS, CATALOG as app.py's, fileName(), operations(), processor(); validationErrors(): the app's shape, A2UI errors, components placed more than once, actions with no handler, handlers and hooks that do not load, grants, files and file components
+    ├── app.ts           # App, LIMITS, CATALOG as app.py's, fileName(), operations(), processor(); validationErrors(): the app's shape, A2UI errors, components placed more than once, actions with no handler, handlers and hooks that do not load, grants, files, file components and charts
     ├── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, driving its snapshots: each host call and each OS call on /files within its limit (HOST_LIMITS) and the handler's budget, a sleep answered within it, a stop signal; the new state or a HandlerFailed; start(), as runtime.py
     └── play.ts          # play(): from the start hook's state, Fill/Press/Upload steps through web_core, as interaction.py; drive() takes them on a rendered surface, the preview's included; failureText(); parity tests play tests/apps and every eval case on its reference app and fixture, checking files, prompts and refusals
 frontend/test/backend.ts # a stub backend for component tests: the session routes, files, fetch and complete in memory, scripted AG-UI runs
@@ -119,6 +121,11 @@ tests/apps/              # hand-written apps with a script, a fixture and the ex
   (at most 64 KiB) under `file_name()` of its name, replacing a file of that
   name, writes the name to its `value` path and sends its action. A
   FileDownload saves the file named by `file`.
+- A Chart draws the list of objects its `data` binds, one point each:
+  `kind` is `line`, `bar`, `area`, `scatter` or `pie`, `x` names each point's
+  x value or a pie slice's label, and `y` the values drawn, one series each
+  (a pie takes one). A value is a number or a string that parses as one, and
+  anything else is missing.
 
 ## Stack
 
@@ -126,8 +133,8 @@ tests/apps/              # hand-written apps with a script, a fixture and the ex
   (`AbstractCapability`) with their own toolsets.
 - **Transport:** AG-UI (`ag-ui-protocol` on the backend, `@ag-ui/client` on the
   frontend).
-- **Generated UI:** A2UI, on the basic catalog with FileUpload and
-  FileDownload. A built App travels as AG-UI state, `{"app": ...}`
+- **Generated UI:** A2UI, on the basic catalog with FileUpload,
+  FileDownload and Chart. A built App travels as AG-UI state, `{"app": ...}`
   in a `STATE_SNAPSHOT`: it carries its data and handlers, and its actions run
   in the browser. The model writes A2UI Express where it can, and the agent
   SDK compiles it to A2UI JSON. Every surface passes strict validation before

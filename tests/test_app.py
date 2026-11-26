@@ -604,3 +604,44 @@ async def test_a_file_upload_value_is_a_binding(pool: AsyncMonty):
     assert await validation_errors(pool, app) == [
         "component 'up': a FileUpload's value binds the path its file's name is written to"
     ]
+
+
+CHARTS = yaml.safe_load((Path(__file__).parent / "charts.yaml").read_text())
+
+
+def charted(props: dict[str, Any]) -> App:
+    return App(
+        data={"points": [], "totals": []},
+        components=[
+            {"id": "root", "component": "Column", "children": ["chart"]},
+            {"id": "chart", "component": "Chart", **props},
+        ],
+        handlers={},
+    )
+
+
+@pytest.mark.parametrize("props", CHARTS["valid"])
+async def test_an_app_takes_a_chart(pool: AsyncMonty, props: dict[str, Any]):
+    assert await validation_errors(pool, charted(props)) == []
+
+
+@pytest.mark.parametrize(
+    ("props", "error"), [(c["props"], c["error"]) for c in CHARTS["refused"]]
+)
+async def test_an_app_refuses_a_chart_with_our_error(
+    pool: AsyncMonty, props: dict[str, Any], error: str
+):
+    assert await validation_errors(pool, charted(props)) == [
+        f"component 'chart': {error}"
+    ]
+
+
+@pytest.mark.parametrize("props", CHARTS["schema"])
+async def test_an_app_refuses_a_chart_of_the_wrong_shape(
+    pool: AsyncMonty, props: dict[str, Any]
+):
+    assert await validation_errors(pool, charted(props)) != []
+
+
+def test_the_catalog_has_the_chart():
+    assert "Chart" in CATALOG.components

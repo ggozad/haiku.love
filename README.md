@@ -58,6 +58,14 @@ its name with each character outside letters, digits, `.`, `_` and `-` made
 file named by its `file`. A script or `use_app` uploads with
 `{"upload": "/file", "name": "notes.txt", "content": "..."}`.
 
+A `Chart` draws a list in the data model, so a handler that appends to the
+list adds a point:
+`{"component": "Chart", "kind": "line", "data": {"@path": "/points"}, "x": "day", "y": ["kg"]}`.
+`kind` is `line`, `bar`, `area`, `scatter` or `pie`. `x` names each point's x
+value, or a pie slice's label, and `y` the values drawn, one series each, and
+one for a pie. A value is a number or a string that parses as one. Anything
+else leaves a gap, or leaves a pie's slice out.
+
 The server keeps chat sessions in one SQLite file, `HAIKU_LOVE_SESSIONS`
 (`sessions.db` in the working directory by default): `GET/POST /api/sessions`,
 `GET/PATCH/DELETE /api/sessions/{id}`, and `GET /api/sessions/{id}/app`, which

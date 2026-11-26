@@ -25,7 +25,8 @@ import {
 	type HostLimits,
 	within,
 } from "@/lib/runtime";
-import { type Files, FilesContext, RENDERED } from "./files";
+import { type Files, FilesContext } from "./files";
+import { RENDERED } from "./rendered";
 
 const ignore = () => {};
 

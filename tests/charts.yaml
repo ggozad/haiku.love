@@ -1,0 +1,22 @@
+# Charts an App takes, and charts it refuses with the error our validation
+# gives or with any error A2UI's schema gives. tests/test_app.py and
+# frontend/lib/app.test.ts both check every entry. Each is the chart's props.
+valid:
+  - {kind: line, data: {"@path": /points}, x: day, y: [kg]}
+  - {kind: bar, data: {"@path": /points}, x: day, y: [kg, target]}
+  - {kind: area, data: {"@path": /points}, x: day, y: [kg]}
+  - {kind: scatter, data: {"@path": /points}, x: day, y: [kg]}
+  - {kind: pie, data: {"@path": /totals}, x: category, y: [total]}
+refused:
+  - props: {kind: line, data: [{day: 1, kg: 80}], x: day, y: [kg]}
+    error: a Chart's data binds the path of its list of points
+  - props: {kind: line, data: "/points", x: day, y: [kg]}
+    error: a Chart's data binds the path of its list of points
+  - props: {kind: pie, data: {"@path": /totals}, x: category, y: [total, count]}
+    error: a pie Chart takes one y key
+schema:
+  - {kind: donut, data: {"@path": /points}, x: day, y: [kg]}
+  - {kind: line, data: {"@path": /points}, x: day, y: []}
+  - {kind: line, data: {"@path": /points}, x: day}
+  - {kind: line, data: {"@path": /points}, y: [kg]}
+  - {kind: line, data: {"@path": /points}, x: day, y: [kg], colour: red}

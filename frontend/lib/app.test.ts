@@ -445,3 +445,37 @@ describe("the file components", () => {
 		]);
 	});
 });
+
+describe("charts", () => {
+	const CHARTS: {
+		valid: Record<string, unknown>[];
+		refused: { props: Record<string, unknown>; error: string }[];
+		schema: Record<string, unknown>[];
+	} = parse(readFileSync(new URL("../charts.yaml", APPS), "utf8"));
+
+	const charted = (props: Record<string, unknown>): App => ({
+		data: { points: [], totals: [] },
+		components: [
+			{ id: "root", component: "Column", children: ["chart"] },
+			{ id: "chart", component: "Chart", ...props },
+		],
+		handlers: {},
+	});
+
+	test.each(CHARTS.valid)("takes the chart %j", async (props) => {
+		expect(await validationErrors(pool, charted(props))).toEqual([]);
+	});
+
+	test.each(CHARTS.refused)(
+		"refuses the chart $props with our error",
+		async ({ props, error }) => {
+			expect(await validationErrors(pool, charted(props))).toEqual([
+				`component 'chart': ${error}`,
+			]);
+		},
+	);
+
+	test.each(CHARTS.schema)("refuses the chart %j", async (props) => {
+		expect(await validationErrors(pool, charted(props))).not.toEqual([]);
+	});
+});

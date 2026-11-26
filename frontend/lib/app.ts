@@ -5,7 +5,11 @@ import {
 	STRICT_VALIDATION,
 } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
-import { ActionSchema, DynamicStringSchema } from "@a2ui/web_core/v1_0";
+import {
+	ActionSchema,
+	DynamicStringSchema,
+	DynamicValueSchema,
+} from "@a2ui/web_core/v1_0";
 import { getComponentReferences } from "@a2ui/web_core/validating";
 import { type Monty, MontyError } from "@pydantic/monty/wasm";
 import { z } from "zod";
@@ -57,13 +61,27 @@ export const FileDownloadApi = {
 		.strict(),
 };
 
-/** The basic catalog with the file components, as `CATALOG` in app.py. */
+/** A chart of the list of objects bound to `data`: `x` names each point's x value or a pie slice's label, `y` the values drawn, one series each. */
+export const ChartApi = {
+	name: "Chart",
+	schema: z
+		.object({
+			kind: z.enum(["line", "bar", "area", "scatter", "pie"]),
+			data: DynamicValueSchema,
+			x: z.string(),
+			y: z.array(z.string()).min(1),
+		})
+		.strict(),
+};
+
+/** The basic catalog with the file components and the Chart, as `CATALOG` in app.py. */
 export const CATALOG = basicCatalog.derive({
 	catalogId: CATALOG_ID,
 	components: [
 		...basicCatalog.components.values(),
 		FileUploadApi,
 		FileDownloadApi,
+		ChartApi,
 	] as never,
 });
 const FILE_COMPONENTS = new Set([FileUploadApi.name, FileDownloadApi.name]);
@@ -103,7 +121,7 @@ export function origin(url: string): string | undefined {
 	return parsed.origin;
 }
 
-/** Origins that are not origins, file names that are not plain, files over the size limit, file components without the files grant. */
+/** Origins that are not origins, file names that are not plain, files over the size limit, file components without the files grant, and charts whose data is not a binding or whose pie has several y keys. */
 function grantErrors(app: App): string[] {
 	const errors = (app.grants?.fetch ?? [])
 		.filter((url) => !ORIGIN.test(url) || origin(url) !== url)
@@ -123,7 +141,7 @@ function grantErrors(app: App): string[] {
 	for (const upload of app.components) {
 		if (upload.component !== FileUploadApi.name) continue;
 		const { id, value } = upload;
-		if (!isObject(value) || typeof value["@path"] !== "string") {
+		if (!isBinding(value)) {
 			errors.push(
 				`component '${id}': a FileUpload's value binds the path its file's name is written to`,
 			);
@@ -134,6 +152,17 @@ function grantErrors(app: App): string[] {
 			);
 		}
 	}
+	for (const chart of app.components) {
+		if (chart.component !== ChartApi.name) continue;
+		if (!isBinding(chart.data)) {
+			errors.push(
+				`component '${chart.id}': a Chart's data binds the path of its list of points`,
+			);
+		}
+		if (chart.kind === "pie" && Array.isArray(chart.y) && chart.y.length > 1) {
+			errors.push(`component '${chart.id}': a pie Chart takes one y key`);
+		}
+	}
 	if (!app.grants?.files) {
 		for (const { id, component } of app.components) {
 			if (FILE_COMPONENTS.has(component as string)) {
@@ -142,6 +171,10 @@ function grantErrors(app: App): string[] {
 		}
 	}
 	return errors;
+}
+
+function isBinding(value: unknown): boolean {
+	return isObject(value) && typeof value["@path"] === "string";
 }
 
 export function message(

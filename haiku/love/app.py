@@ -10,7 +10,12 @@ from a2ui.core.processing.message_processor import (
     MessageProcessor,
     MessageProcessorOptions,
 )
-from a2ui.core.schema.v1_0.common_types import Action, ComponentCommon, DynamicString
+from a2ui.core.schema.v1_0.common_types import (
+    Action,
+    ComponentCommon,
+    DynamicString,
+    DynamicValue,
+)
 from a2ui.core.validation.payload_validator import STRICT_VALIDATION
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, WithJsonSchema
 from pydantic_monty import AsyncMonty, MontyError, ResourceLimits
@@ -41,6 +46,26 @@ class FileDownloadComponent(ComponentCommon):
     )
 
 
+class ChartComponent(ComponentCommon):
+    component: Literal["Chart"] = "Chart"
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["line", "bar", "area", "scatter", "pie"] = Field(
+        ..., description="How the points are drawn."
+    )
+    data: DynamicValue = Field(
+        ...,
+        description="The binding of the path of a list of objects, one per point. A handler that appends to the list adds a point.",
+    )
+    x: StrictStr = Field(
+        ..., description="The key of each point's x value, or a pie slice's label."
+    )
+    y: list[StrictStr] = Field(
+        ...,
+        min_length=1,
+        description="The keys of the values drawn, one series each. A pie takes one, its slices' values.",
+    )
+
+
 BASIC = BasicCatalog(PROTOCOL_VERSION)
 
 
@@ -49,13 +74,14 @@ def catalog_guidelines(instructions: str) -> str:
     return instructions.split("## Examples")[0].rstrip()
 
 
-# The basic catalog with the file components, for an app granted files.
+# The basic catalog with the file components, for an app granted files, and the Chart.
 CATALOG = BASIC.derive(
     catalog_id="https://haiku.love/catalogs/app/v1/catalog.json",
     components=[
         *BASIC.components.values(),
         ModelComponentApi(FileUploadComponent),
         ModelComponentApi(FileDownloadComponent),
+        ModelComponentApi(ChartComponent),
     ],
     instructions=catalog_guidelines(BASIC.instructions or ""),
 )
@@ -155,8 +181,12 @@ def beyond(grants: Grants, allowed: Grants) -> list[str]:
     return extra + [f"fetch from {o}" for o in grants.fetch if o not in allowed.fetch]
 
 
+def is_binding(value: Any) -> bool:
+    return isinstance(value, dict) and isinstance(value.get("@path"), str)
+
+
 def grant_errors(app: App) -> list[str]:
-    """Origins that are not origins, file names that are not plain, files over the size limit, file components without the files grant."""
+    """Origins that are not origins, file names that are not plain, files over the size limit, file components without the files grant, and charts whose data is not a binding or whose pie has several y keys."""
     errors = [
         f"grants: '{url}' is not an origin, scheme://host[:port] with http or https and nothing after"
         for url in app.grants.fetch
@@ -172,16 +202,25 @@ def grant_errors(app: App) -> list[str]:
     errors += [
         f"component '{c['id']}': a FileUpload's value binds the path its file's name is written to"
         for c in app.components
-        if c.get("component") == "FileUpload"
-        and not (
-            isinstance(c.get("value"), dict)
-            and isinstance(c["value"].get("@path"), str)
-        )
+        if c.get("component") == "FileUpload" and not is_binding(c.get("value"))
     ]
     errors += [
         f"component '{c['id']}': a FileUpload's action sends an event to a handler"
         for c in app.components
         if c.get("component") == "FileUpload" and not list(action_names([c]))
+    ]
+    errors += [
+        f"component '{c['id']}': a Chart's data binds the path of its list of points"
+        for c in app.components
+        if c.get("component") == "Chart" and not is_binding(c.get("data"))
+    ]
+    errors += [
+        f"component '{c['id']}': a pie Chart takes one y key"
+        for c in app.components
+        if c.get("component") == "Chart"
+        and c.get("kind") == "pie"
+        and isinstance(c.get("y"), list)
+        and len(c["y"]) > 1
     ]
     if not app.grants.files:
         errors += [
