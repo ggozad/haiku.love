@@ -50,8 +50,6 @@ interface Props {
 	pool: Monty;
 	/** Where the handlers' host calls go, as the app's grants allow: a host with no fixture when left out. */
 	host?: Host;
-	/** Fold the data model and Reset under a closed "Data" toggle. */
-	folded?: boolean;
 	/** The data the user left the app at: the preview resumes from it and runs no start hook. */
 	start?: State;
 	/** Each change of the data model. */
@@ -64,12 +62,11 @@ interface Props {
 	limits?: HostLimits;
 }
 
-/** An app's surface with its handlers on Monty, its data model and its last handler failure. */
+/** An app's surface with its handlers on Monty, its last handler failure, Reset and its files. */
 export function Preview({
 	app,
 	pool,
 	host,
-	folded = false,
 	start,
 	onChange,
 	onPress,
@@ -87,7 +84,6 @@ export function Preview({
 		return created;
 	});
 	const surface = rendering.model.getSurface(SURFACE_ID) as SurfaceModel;
-	const [state, setState] = useState<State>(start ?? app.data);
 	// The latest callbacks, read when the data model changes or a press lands.
 	const report = useRef({ onChange, onPress, onDriver });
 	useEffect(() => {
@@ -122,9 +118,7 @@ export function Preview({
 	useEffect(() => {
 		stopping.current = new AbortController();
 		const subscription = surface.dataModel.subscribe("/", () => {
-			const now = structuredClone(surface.dataModel.get("/"));
-			setState(now);
-			report.current.onChange?.(now);
+			report.current.onChange?.(structuredClone(surface.dataModel.get("/")));
 		});
 		if (start === undefined) starting();
 		else showFiles();
@@ -360,8 +354,8 @@ export function Preview({
 		starting();
 	}
 
-	const screen = (
-		<>
+	return (
+		<div className="space-y-3">
 			<div data-testid="surface" inert={busy}>
 				<MarkdownContext.Provider value={renderMarkdown}>
 					<FilesContext.Provider value={fileActions}>
@@ -369,10 +363,11 @@ export function Preview({
 					</FilesContext.Provider>
 				</MarkdownContext.Provider>
 			</div>
-		</>
-	);
-	const data = (
-		<>
+			{failure && (
+				<p className="whitespace-pre-wrap text-sm text-red-700">
+					{failure.handler}: {failure.message}
+				</p>
+			)}
 			<button
 				type="button"
 				className="rounded border px-3 py-1"
@@ -381,12 +376,6 @@ export function Preview({
 			>
 				Reset
 			</button>
-			<pre
-				data-testid="state"
-				className="overflow-auto rounded bg-neutral-100 p-3 text-xs"
-			>
-				{JSON.stringify(state, null, 2)}
-			</pre>
 			{files && (
 				<pre
 					data-testid="files"
@@ -397,34 +386,6 @@ export function Preview({
 						.join("\n\n") || "No files yet."}
 				</pre>
 			)}
-		</>
-	);
-	const failed = failure && (
-		<p className="whitespace-pre-wrap text-sm text-red-700">
-			{failure.handler}: {failure.message}
-		</p>
-	);
-	if (folded) {
-		return (
-			<div className="space-y-3">
-				{screen}
-				{failed}
-				<details className="space-y-2 text-sm">
-					<summary className="cursor-pointer text-muted-foreground">
-						Data
-					</summary>
-					<div className="space-y-2 pt-2">{data}</div>
-				</details>
-			</div>
-		);
-	}
-	return (
-		<div className="grid grid-cols-[1fr_20rem] gap-6">
-			<div className="space-y-3">{screen}</div>
-			<div className="space-y-3">
-				{data}
-				{failed}
-			</div>
 		</div>
 	);
 }

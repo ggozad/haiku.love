@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
 import {
 	cleanup,
 	fireEvent,
@@ -11,17 +11,16 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { listApps } from "@/lib/apps";
+import { parse } from "yaml";
+import type { App } from "@/lib/app";
 import { built, FakeBackend, said } from "@/test/backend";
 import { ChatPage } from "./ChatPage";
 
-// Tests run from frontend/.
-const APPS = listApps(pathToFileURL(`${process.cwd()}/../`));
-
-function reference(name: string) {
-	const found = APPS.find((a) => a.group === "eval" && a.name === name);
-	if (found === undefined) throw new Error(`no reference app ${name}`);
-	return found.app;
+/** An eval case's reference app. Tests run from frontend/. */
+function reference(name: string): App {
+	return parse(
+		readFileSync(`${process.cwd()}/../evals/reference/${name}.yaml`, "utf8"),
+	);
 }
 
 const COUNTER = reference("counter");
@@ -73,8 +72,10 @@ function steps(
 
 async function ready() {
 	await screen.findByRole("textbox", { name: "Message" });
-	await waitFor(() =>
-		expect(screen.queryByText("Starting the sandbox…")).toBeNull(),
+	// Starting Monty's pool takes over a second on a cold CI runner.
+	await waitFor(
+		() => expect(screen.queryByText("Starting the sandbox…")).toBeNull(),
+		{ timeout: 10_000 },
 	);
 }
 
@@ -95,8 +96,11 @@ function loadDraftKey(id: string) {
 	return sessionStorage.getItem(`haiku.love.draft.${id}`);
 }
 
-function state() {
-	return JSON.parse(screen.getByTestId("state").textContent ?? "");
+/** The count the counter app shows. */
+function count() {
+	return Number(
+		within(screen.getByTestId("surface")).getByText(/^-?\d+$/).textContent,
+	);
 }
 
 function buildRun(app: unknown, reply: string, extra: object = {}, id = "b1") {
@@ -160,13 +164,12 @@ describe("ChatPage", () => {
 		await ready();
 		send("A counter.");
 		fireEvent.click(await screen.findByRole("button", { name: "+" }));
-		await waitFor(() => expect(state()).toEqual({ count: 1 }));
-		expect(screen.getByTestId("state").closest("details")).not.toBeNull();
+		await waitFor(() => expect(count()).toBe(1));
 
 		held.open();
 		await screen.findByLabelText("Send");
 
-		expect(state()).toEqual({ count: 1 });
+		expect(count()).toBe(1);
 	});
 
 	test("opens an edited app with its own initial data", async () => {
@@ -178,12 +181,12 @@ describe("ChatPage", () => {
 		await ready();
 		send("A counter.");
 		fireEvent.click(await screen.findByRole("button", { name: "+" }));
-		await waitFor(() => expect(state()).toEqual({ count: 1 }));
+		await waitFor(() => expect(count()).toBe(1));
 		await screen.findByLabelText("Send");
 
 		send("Start at 5.");
 
-		await waitFor(() => expect(state()).toEqual({ count: 5 }));
+		await waitFor(() => expect(count()).toBe(5));
 	});
 
 	test("gives a stopped message back when the run was not stored", async () => {
@@ -357,11 +360,11 @@ describe("ChatPage", () => {
 		await screen.findByLabelText("Send");
 
 		send("A greeting.");
-		await waitFor(() => expect(state()).toEqual({ name: "", greeting: "" }));
+		await screen.findByRole("button", { name: "Greet" });
 		fireEvent.click(screen.getByLabelText("Stop"));
 
 		await screen.findByRole("button", { name: "+" });
-		expect(state()).toEqual({ count: 1 });
+		expect(count()).toBe(1);
 	});
 
 	test("sends the app's data and the user's presses to the session", async () => {
@@ -388,7 +391,7 @@ describe("ChatPage", () => {
 		page();
 
 		await screen.findByRole("button", { name: "+" });
-		expect(state()).toEqual({ count: 4 });
+		expect(count()).toBe(4);
 	});
 
 	test("sends a message only once the app's data is written", async () => {
@@ -404,7 +407,7 @@ describe("ChatPage", () => {
 		backend.liveGate = written.promise;
 
 		fireEvent.click(await screen.findByRole("button", { name: "+" }));
-		await waitFor(() => expect(state()).toEqual({ count: 1 }));
+		await waitFor(() => expect(count()).toBe(1));
 		send("What did I do?");
 		await waitFor(() => expect(backend.liveWrites).toHaveLength(1));
 		await new Promise((resolve) => setTimeout(resolve, 50));
@@ -431,7 +434,7 @@ describe("ChatPage", () => {
 		fireEvent.click(screen.getByLabelText("Stop"));
 		await screen.findByLabelText("Send");
 
-		expect(state()).toEqual({ count: 1 });
+		expect(count()).toBe(1);
 		expect(backend.live.get(`${session.id}/b1`)?.data).toEqual({ count: 1 });
 	});
 
@@ -480,16 +483,16 @@ describe("ChatPage", () => {
 		fireEvent.click(
 			within(screen.getByTestId("surface")).getAllByRole("button")[0],
 		);
-		await waitFor(() => expect(state()).toEqual({ count: 2 }));
+		await waitFor(() => expect(count()).toBe(2));
 		read.open();
 		backend.readGates.delete(session.id);
 		await screen.findByLabelText("Send");
 
 		send("A greeting.");
-		await waitFor(() => expect(state()).toEqual({ name: "", greeting: "" }));
+		await screen.findByRole("button", { name: "Greet" });
 		fireEvent.click(screen.getByLabelText("Stop"));
 
-		await waitFor(() => expect(state()).toEqual({ count: 2 }));
+		await waitFor(() => expect(count()).toBe(2));
 	});
 
 	test("keeps the message when the app's data cannot be written", async () => {
@@ -530,7 +533,7 @@ describe("ChatPage", () => {
 			command: "c1",
 			body: { start: { count: 0 }, states: [{ count: 1 }, { count: 2 }] },
 		});
-		expect(state()).toEqual({ count: 2 });
+		expect(count()).toBe(2);
 		await waitFor(() =>
 			expect(backend.live.get(`${session.id}/b1`)?.data).toEqual({ count: 2 }),
 		);
@@ -567,11 +570,11 @@ describe("ChatPage", () => {
 		await ready();
 
 		send("Try it.");
-		await waitFor(() => expect(state()).toEqual({ count: 1 }));
+		await waitFor(() => expect(count()).toBe(1));
 		fireEvent.click(screen.getByLabelText("Stop"));
 
 		await new Promise((resolve) => setTimeout(resolve, 400));
-		expect(state()).toEqual({ count: 1 });
+		expect(count()).toBe(1);
 		expect(backend.answers).toEqual([]);
 	});
 
@@ -591,7 +594,7 @@ describe("ChatPage", () => {
 			states: [],
 			failure: "another app is on screen",
 		});
-		expect(state()).toEqual({ count: 0 });
+		expect(count()).toBe(0);
 	});
 
 	test("answers that it ran out of time when the preview never opens", async () => {
@@ -646,7 +649,7 @@ describe("ChatPage", () => {
 			states: [{ count: 1 }],
 			failure: "ran out of time",
 		});
-		expect(state()).toEqual({ count: 1 });
+		expect(count()).toBe(1);
 	});
 
 	test("leaves other custom events alone", async () => {
@@ -668,8 +671,8 @@ describe("ChatPage", () => {
 		send("Try it.");
 
 		await screen.findByText("Done.");
-		await screen.findByTestId("state");
-		expect(state()).toEqual({ count: 0 });
+		await screen.findByTestId("surface");
+		expect(count()).toBe(0);
 		expect(backend.answers).toEqual([]);
 	});
 
@@ -707,7 +710,12 @@ describe("ChatPage", () => {
 
 		fireEvent.click(await screen.findByRole("button", { name: "Load" }));
 
-		await waitFor(() => expect(state()).toEqual({ note: "kept" }));
+		await waitFor(() =>
+			expect(screen.getByRole("textbox", { name: "" })).toHaveProperty(
+				"value",
+				"kept",
+			),
+		);
 		fireEvent.click(screen.getByRole("button", { name: "Save" }));
 		await waitFor(() =>
 			expect(screen.getByTestId("files").textContent).toBe("notes.txt\nkept"),
@@ -726,9 +734,7 @@ describe("ChatPage", () => {
 		});
 		fireEvent.click(screen.getByRole("button", { name: "Check" }));
 
-		await waitFor(() =>
-			expect(state()).toEqual({ city: "Athens", report: "Sunny" }),
-		);
+		await within(screen.getByTestId("surface")).findByText("Sunny");
 	});
 
 	test("starts a session when there is none", async () => {

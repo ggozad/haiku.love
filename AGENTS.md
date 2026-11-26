@@ -51,14 +51,13 @@ evals/
 Dockerfile               # the builder's image; compose.yaml runs it beside frontend/Dockerfile, sessions on a volume, HAIKU_LOVE_BACKEND_URL at runtime
 haiku.love.yaml          # the models: qwen, gemma on ollama-box's Ollama, glimmer on gpu-box :11450, each with -native / -express variants
 frontend/                # Next.js; apps run in the browser
-├── app/                 # routes, no logic; / is the chat, /preview lists the apps, /api/backend/* forwards to the backend through lib/proxy.ts
+├── app/                 # routes, no logic; / is the chat, /api/backend/* forwards to the backend through lib/proxy.ts
 ├── components/
 │   ├── chat/            # after haiku.rag's chat: ChatPage (a session over HttpAgent, runs settled against the store, the app pane following the state, the preview's writes flushed before a message, the agent's app_steps taken on the preview and answered), MessageList, Activity, Composer, SessionMenu, Markdown
 │   ├── ui/              # shadcn/ui parts the chat uses, trimmed to what it uses
-│   ├── Workbench.tsx    # the reference and test apps, a box for a pasted App
 │   ├── AppPane.tsx      # useOpening(): validationErrors() before opening, the latest open lands; AppPane: the errors or the Preview, its changes, presses and driver under the app's id
 │   ├── files.tsx        # FileUpload and FileDownload in React, reaching the preview through FilesContext; RENDERED, the app's catalog with them
-│   └── Preview.tsx      # one app: A2uiSurface on RENDERED, uploads stored and downloads saved through its host, with Markdown from @a2ui/markdown-it, the start hook on a new app and at Reset (none when it resumes from live data), handlers through act() on its host as the grants allow, the user's presses and a Driver's steps one at a time, inert while one runs, the last failure, the data model, the files and Reset (folded under "Data" in the chat, disabled while a driver runs); Reset and unmount stop a handler or the hook mid-call
+│   └── Preview.tsx      # one app: A2uiSurface on RENDERED, uploads stored and downloads saved through its host, with Markdown from @a2ui/markdown-it, the start hook on a new app and at Reset (none when it resumes from live data), handlers through act() on its host as the grants allow, the user's presses and a Driver's steps one at a time, inert while one runs, the last failure, Reset (disabled while a driver runs) and the files; Reset and unmount stop a handler or the hook mid-call
 └── lib/
     ├── monty.ts         # useMonty(): the page's Monty pool, created in the browser
     ├── backend.ts       # Backend: the session routes, putLive(), answerSteps(), readFile/writeFile/listFiles(), hostCall() for fetch and complete, the stream URL, reconcile() of a run the page did not see finish
@@ -66,7 +65,6 @@ frontend/                # Next.js; apps run in the browser
     ├── chat.ts          # segments(), activitySummary(), runTurn() with its checkpoint undo and custom events, drafts and the pending run in sessionStorage
     ├── proxy.ts         # proxy(): forwards a request to the backend, streaming both bodies; backendUrl() from HAIKU_LOVE_BACKEND_URL; route.test.ts checks /api/backend/* takes every method Backend sends
     ├── utils.ts         # cn(), for the shadcn/ui parts
-    ├── apps.ts          # listApps(): evals/reference in case order with each case's fixture, and tests/apps with theirs
     ├── host.ts          # Host: FixtureHost (as host.py) and SessionHost (the session's files, fetch and complete through the backend); granted(): the app's grants, refusals and starting files, arguments bound as Python binds them
     ├── app.ts           # App, LIMITS, CATALOG as app.py's, fileName(), operations(), processor(); validationErrors(): the app's shape, A2UI errors, components placed more than once, actions with no handler, handlers and hooks that do not load, grants, files and file components
     ├── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, driving its snapshots: each host call within its limit (HOST_LIMITS) and the handler's budget, a sleep answered within it, a stop signal; the new state or a HandlerFailed; start(), as runtime.py

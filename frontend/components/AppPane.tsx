@@ -74,21 +74,18 @@ export function useOpening(): Opening {
 }
 
 /**
- * Why the app cannot open, or its preview. `folded` folds the preview's data
- * and Reset away. An app opened with a live id reports its data changes,
- * presses and driver under that id.
+ * Why the app cannot open, or its preview. An app opened with a live id
+ * reports its data changes, presses and driver under that id.
  */
 export function AppPane({
 	opening,
 	pool,
-	folded = false,
 	onChange,
 	onPress,
 	onDriver,
 }: {
 	opening: Opening;
 	pool: Monty;
-	folded?: boolean;
 	onChange?: (id: string, data: State) => void;
 	onPress?: (id: string, action: string, context: State) => void;
 	onDriver?: (id: string, driver: Driver | undefined) => void;
@@ -109,7 +106,6 @@ export function AppPane({
 					app={opening.opened.app}
 					host={opening.opened.host}
 					pool={pool}
-					folded={folded}
 					start={live?.data}
 					onChange={live && ((data) => onChange?.(live.id, data))}
 					onPress={

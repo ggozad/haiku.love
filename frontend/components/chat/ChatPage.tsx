@@ -2,7 +2,6 @@
 
 import { HttpAgent } from "@ag-ui/client";
 import type { Monty } from "@pydantic/monty/wasm";
-import Link from "next/link";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { AppPane, useOpening } from "@/components/AppPane";
 import type { Driver } from "@/components/Preview";
@@ -344,12 +343,6 @@ function ChatSession({
 						onRenamed={setTitle}
 						onError={setNotice}
 					/>
-					<Link
-						className="ml-auto text-sm text-muted-foreground underline"
-						href="/preview"
-					>
-						Preview an app
-					</Link>
 				</header>
 				<MessageList messages={agent.messages} running={running} />
 				{notice && (
@@ -376,7 +369,6 @@ function ChatSession({
 					<AppPane
 						opening={opening}
 						pool={pool}
-						folded
 						onChange={(id, data) => {
 							known.current.set(id, data);
 							queue(id).change(data);

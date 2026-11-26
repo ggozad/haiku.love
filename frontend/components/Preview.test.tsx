@@ -9,7 +9,12 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
-import { StrictMode } from "react";
+import {
+	type ComponentProps,
+	cloneElement,
+	type ReactElement,
+	StrictMode,
+} from "react";
 import {
 	afterAll,
 	afterEach,
@@ -20,7 +25,7 @@ import {
 	vi,
 } from "vitest";
 import { parse } from "yaml";
-import { type App, MAX_FILE_BYTES } from "@/lib/app";
+import { type App, MAX_FILE_BYTES, type State } from "@/lib/app";
 import { FixtureHost, HostError } from "@/lib/host";
 import { HOST_LIMITS } from "@/lib/runtime";
 import { type Driver, Preview } from "./Preview";
@@ -69,8 +74,25 @@ afterAll(async () => {
 
 afterEach(cleanup);
 
+// The data the rendered preview last reported through onChange.
+let data: State;
+
+/** Renders a preview, under React's strict mode when `strict`, keeping the data it reports in `data`. */
+function show(
+	preview: ReactElement<ComponentProps<typeof Preview>>,
+	strict = false,
+) {
+	data = preview.props.start ?? preview.props.app.data;
+	const reporting = cloneElement(preview, {
+		onChange: (now: State) => {
+			data = now;
+		},
+	});
+	return render(strict ? <StrictMode>{reporting}</StrictMode> : reporting);
+}
+
 function state() {
-	return JSON.parse(screen.getByTestId("state").textContent ?? "");
+	return data;
 }
 
 async function press() {
@@ -79,7 +101,7 @@ async function press() {
 
 describe("Preview", () => {
 	test("runs a pressed button's handler and shows the new state", async () => {
-		render(<Preview app={INCREMENT} pool={pool} />);
+		show(<Preview app={INCREMENT} pool={pool} />);
 
 		await press();
 
@@ -87,7 +109,7 @@ describe("Preview", () => {
 	});
 
 	test("shows what the user types in the state", async () => {
-		render(<Preview app={INCREMENT} pool={pool} />);
+		show(<Preview app={INCREMENT} pool={pool} />);
 
 		fireEvent.input(await screen.findByRole("textbox"), {
 			target: { value: "Ada" },
@@ -98,7 +120,7 @@ describe("Preview", () => {
 
 	test("shows a handler's failure and keeps the state", async () => {
 		const app = counter("def handle(state, event):\n    return 1 / 0\n");
-		render(<Preview app={app} pool={pool} />);
+		show(<Preview app={app} pool={pool} />);
 
 		await press();
 
@@ -109,7 +131,7 @@ describe("Preview", () => {
 	test("reports each press, whether its handler succeeds or fails", async () => {
 		const pressed: string[] = [];
 		const app = counter("def handle(state, event):\n    return 1 / 0\n");
-		render(
+		show(
 			<Preview
 				app={app}
 				pool={pool}
@@ -124,7 +146,7 @@ describe("Preview", () => {
 	});
 
 	test("makes the surface inert while a handler runs", async () => {
-		render(<Preview app={SLOW_INCREMENT} pool={pool} />);
+		show(<Preview app={SLOW_INCREMENT} pool={pool} />);
 		const surface = screen.getByTestId("surface");
 
 		await press();
@@ -138,7 +160,7 @@ describe("Preview", () => {
 		const app = counter(
 			`${SLOW}def handle(state, event):\n    time.sleep(0.4)\n    return 1 / 0\n`,
 		);
-		render(<Preview app={app} pool={pool} />);
+		show(<Preview app={app} pool={pool} />);
 		const surface = screen.getByTestId("surface");
 
 		await press();
@@ -149,7 +171,7 @@ describe("Preview", () => {
 
 	test("puts back the initial data on reset and clears the failure", async () => {
 		const app = counter("def handle(state, event):\n    return 1 / 0\n");
-		render(<Preview app={app} pool={pool} />);
+		show(<Preview app={app} pool={pool} />);
 		fireEvent.input(await screen.findByRole("textbox"), {
 			target: { value: "Ada" },
 		});
@@ -163,7 +185,7 @@ describe("Preview", () => {
 	});
 
 	test("puts back the initial data on every reset", async () => {
-		render(<Preview app={INCREMENT} pool={pool} />);
+		show(<Preview app={INCREMENT} pool={pool} />);
 		const reset = screen.getByRole("button", { name: "Reset" });
 		fireEvent.click(reset);
 		fireEvent.input(await screen.findByRole("textbox"), {
@@ -178,7 +200,7 @@ describe("Preview", () => {
 	});
 
 	test("drops a result that arrives after a reset", async () => {
-		render(<Preview app={SLOW_INCREMENT} pool={pool} />);
+		show(<Preview app={SLOW_INCREMENT} pool={pool} />);
 		const surface = screen.getByTestId("surface");
 		await press();
 		await waitFor(() => expect(surface.hasAttribute("inert")).toBe(true));
@@ -196,38 +218,13 @@ describe("Preview", () => {
 			components: [{ id: "root", component: "Text", text: "**bold**" }],
 			handlers: {},
 		};
-		render(<Preview app={app} pool={pool} />);
+		show(<Preview app={app} pool={pool} />);
 
 		await waitFor(() =>
 			expect(
 				screen.getByTestId("surface").querySelector("strong")?.textContent,
 			).toBe("bold"),
 		);
-	});
-
-	test("folds the data and Reset away, and keeps them working", async () => {
-		render(<Preview app={INCREMENT} pool={pool} folded />);
-		const data = screen.getByText("Data").closest("details") as HTMLElement;
-		expect(data.hasAttribute("open")).toBe(false);
-		expect(data.contains(screen.getByTestId("state"))).toBe(true);
-
-		await press();
-		await waitFor(() => expect(state().count).toBe(1));
-		fireEvent.click(
-			screen.getByRole("button", { name: "Reset", hidden: true }),
-		);
-
-		await waitFor(() => expect(state().count).toBe(0));
-	});
-
-	test("shows a handler's failure outside the folded data", async () => {
-		const app = counter("def handle(state, event):\n    return 1 / 0\n");
-		render(<Preview app={app} pool={pool} folded />);
-
-		await press();
-
-		const failure = await screen.findByText(/ZeroDivisionError/);
-		expect(failure.closest("details")).toBeNull();
 	});
 
 	test("runs host calls on the host it is given, as the app's grants allow", async () => {
@@ -238,7 +235,7 @@ describe("Preview", () => {
 			grants: { files: true },
 		};
 		const host = new FixtureHost({});
-		render(<Preview app={app} pool={pool} host={host} />);
+		show(<Preview app={app} pool={pool} host={host} />);
 
 		fireEvent.click(await screen.findByRole("button", { name: "Go" }));
 
@@ -250,7 +247,7 @@ describe("Preview", () => {
 	});
 
 	test("shows that an app granted files has none yet", async () => {
-		render(
+		show(
 			<Preview app={{ ...INCREMENT, grants: { files: true } }} pool={pool} />,
 		);
 
@@ -266,7 +263,7 @@ describe("Preview", () => {
 			files: { "a.txt": "start", "b.txt": "start" },
 		};
 		const host = new FixtureHost({ files: { "b.txt": "written" } });
-		render(<Preview app={app} pool={pool} host={host} />);
+		show(<Preview app={app} pool={pool} host={host} />);
 
 		await waitFor(() =>
 			expect(screen.getByTestId("files").textContent).toBe(
@@ -276,7 +273,7 @@ describe("Preview", () => {
 	});
 
 	test("shows no files for an app not granted them", async () => {
-		render(<Preview app={INCREMENT} pool={pool} />);
+		show(<Preview app={INCREMENT} pool={pool} />);
 
 		await screen.findByRole("button", { name: "Go" });
 		expect(screen.queryByTestId("files")).toBeNull();
@@ -286,7 +283,7 @@ describe("Preview", () => {
 		const app = counter(
 			"def handle(state, event):\n    return {'x': fetch('https://a.example')}\n",
 		);
-		render(<Preview app={app} pool={pool} />);
+		show(<Preview app={app} pool={pool} />);
 
 		fireEvent.click(await screen.findByRole("button", { name: "Go" }));
 
@@ -307,7 +304,7 @@ describe("Preview's start hook", () => {
 
 	test("starts from the state the hook gives, inert while it runs", async () => {
 		const host = new FixtureHost({});
-		render(<Preview app={COUNTING} pool={pool} host={host} />);
+		show(<Preview app={COUNTING} pool={pool} host={host} />);
 
 		await waitFor(() =>
 			expect(screen.getByTestId("surface").hasAttribute("inert")).toBe(true),
@@ -318,7 +315,7 @@ describe("Preview's start hook", () => {
 
 	test("runs no hook when it resumes from data it is given", async () => {
 		const host = new FixtureHost({});
-		render(
+		show(
 			<Preview
 				app={COUNTING}
 				pool={pool}
@@ -334,7 +331,7 @@ describe("Preview's start hook", () => {
 	});
 
 	test("shows a failing hook and keeps the initial data", async () => {
-		render(
+		show(
 			<Preview
 				app={hooked("def handle(state, event):\n    return 1 / 0\n")}
 				pool={pool}
@@ -347,7 +344,7 @@ describe("Preview's start hook", () => {
 
 	test("runs the hook again on reset, and stops the one running", async () => {
 		const host = new FixtureHost({});
-		render(<Preview app={COUNTING} pool={pool} host={host} />);
+		show(<Preview app={COUNTING} pool={pool} host={host} />);
 		await waitFor(() => expect(state().count).toBe(1));
 
 		fireEvent.click(screen.getByRole("button", { name: "Reset" }));
@@ -361,7 +358,7 @@ describe("Preview's start hook", () => {
 
 	test("stops the hook when the preview goes", async () => {
 		const host = new FixtureHost({});
-		const { unmount } = render(
+		const { unmount } = show(
 			<Preview app={COUNTING} pool={pool} host={host} />,
 		);
 		await new Promise((resolve) => setTimeout(resolve, 100));
@@ -374,11 +371,7 @@ describe("Preview's start hook", () => {
 
 	test("runs the hook once under React's strict mode", async () => {
 		const host = new FixtureHost({});
-		render(
-			<StrictMode>
-				<Preview app={COUNTING} pool={pool} host={host} />
-			</StrictMode>,
-		);
+		show(<Preview app={COUNTING} pool={pool} host={host} />, true);
 
 		await waitFor(() => expect(state().count).toBe(1));
 		await new Promise((resolve) => setTimeout(resolve, 600));
@@ -388,7 +381,7 @@ describe("Preview's start hook", () => {
 
 	test("runs the hook once for resets in a row, and stays inert until it ends", async () => {
 		const host = new FixtureHost({});
-		render(<Preview app={COUNTING} pool={pool} host={host} />);
+		show(<Preview app={COUNTING} pool={pool} host={host} />);
 		const reset = screen.getByRole("button", { name: "Reset" });
 
 		fireEvent.click(reset);
@@ -410,7 +403,7 @@ describe("Preview's start hook", () => {
 			),
 			grants: { files: true },
 		};
-		render(<Preview app={app} pool={pool} host={host} />);
+		show(<Preview app={app} pool={pool} host={host} />);
 		await press();
 		await press();
 
@@ -421,11 +414,7 @@ describe("Preview's start hook", () => {
 	});
 
 	test("runs handlers under React's strict mode", async () => {
-		render(
-			<StrictMode>
-				<Preview app={INCREMENT} pool={pool} />
-			</StrictMode>,
-		);
+		show(<Preview app={INCREMENT} pool={pool} />, true);
 
 		await press();
 
@@ -447,7 +436,7 @@ describe("Preview's files", () => {
 
 	test("stores an upload under its plain name and runs its action", async () => {
 		const host = fixture();
-		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+		show(<Preview app={UPLOAD} pool={pool} host={host} />);
 
 		await choose("A long text.");
 
@@ -469,7 +458,7 @@ describe("Preview's files", () => {
 		],
 	])("refuses an upload that is not small UTF-8 text", async (content, why) => {
 		const host = fixture();
-		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+		show(<Preview app={UPLOAD} pool={pool} host={host} />);
 
 		await choose(content);
 
@@ -481,7 +470,7 @@ describe("Preview's files", () => {
 
 	test("does nothing when the user picks no file", async () => {
 		const host = fixture();
-		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+		show(<Preview app={UPLOAD} pool={pool} host={host} />);
 
 		fireEvent.change(await screen.findByLabelText("Upload a text"), {
 			target: { files: [] },
@@ -494,7 +483,7 @@ describe("Preview's files", () => {
 
 	test("takes an upload of exactly the size limit", async () => {
 		const host = fixture();
-		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+		show(<Preview app={UPLOAD} pool={pool} host={host} />);
 
 		await choose("x".repeat(MAX_FILE_BYTES));
 
@@ -504,7 +493,7 @@ describe("Preview's files", () => {
 	test("runs no action when the file cannot be stored", async () => {
 		const host = fixture();
 		host.write_file = () => Promise.reject(new HostError("OSError", "full"));
-		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+		show(<Preview app={UPLOAD} pool={pool} host={host} />);
 
 		await choose("A long text.");
 
@@ -520,7 +509,7 @@ describe("Preview's files", () => {
 				start: `${SLOW}def handle(state, event):\n    time.sleep(0.3)\n    return state\n`,
 			},
 		};
-		render(<Preview app={app} pool={pool} host={host} />);
+		show(<Preview app={app} pool={pool} host={host} />);
 
 		await choose("A long text.");
 		fireEvent.click(screen.getByRole("button", { name: "Reset" }));
@@ -541,7 +530,7 @@ describe("Preview's files", () => {
 	test("gives up on a write past its limit, and runs no action", async () => {
 		const host = fixture();
 		host.write_file = never;
-		render(<Preview app={UPLOAD} pool={pool} host={host} limits={QUICK} />);
+		show(<Preview app={UPLOAD} pool={pool} host={host} limits={QUICK} />);
 
 		await choose("A long text.");
 
@@ -555,7 +544,7 @@ describe("Preview's files", () => {
 	test("gives up on a read past its limit", async () => {
 		const host = fixture();
 		host.read_file = never;
-		render(<Preview app={UPLOAD} pool={pool} host={host} limits={QUICK} />);
+		show(<Preview app={UPLOAD} pool={pool} host={host} limits={QUICK} />);
 
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Save the summary" }),
@@ -571,7 +560,7 @@ describe("Preview's files", () => {
 		const write = host.write_file.bind(host);
 		host.write_file = (path, content) =>
 			late(null).then(() => write(path, content));
-		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+		show(<Preview app={UPLOAD} pool={pool} host={host} />);
 
 		await choose("A long text.");
 		await new Promise((resolve) => setTimeout(resolve, 100));
@@ -588,7 +577,7 @@ describe("Preview's files", () => {
 		vi.stubGlobal("URL", { ...URL, createObjectURL: saved });
 		const host = fixture();
 		host.read_file = () => late("text");
-		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+		show(<Preview app={UPLOAD} pool={pool} host={host} />);
 
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Save the summary" }),
@@ -604,9 +593,7 @@ describe("Preview's files", () => {
 	test("runs no action for a write that ends after the preview goes", async () => {
 		const host = fixture();
 		host.write_file = () => late(null);
-		const { unmount } = render(
-			<Preview app={UPLOAD} pool={pool} host={host} />,
-		);
+		const { unmount } = show(<Preview app={UPLOAD} pool={pool} host={host} />);
 
 		await choose("A long text.");
 		await new Promise((resolve) => setTimeout(resolve, 100));
@@ -622,7 +609,7 @@ describe("Preview's files", () => {
 		const write = host.write_file.bind(host);
 		host.write_file = (path, content) =>
 			late(null).then(() => write(path, content));
-		render(
+		show(
 			<Preview
 				app={UPLOAD}
 				pool={pool}
@@ -652,7 +639,7 @@ describe("Preview's files", () => {
 				summarize: `${SLOW}def handle(state, event):\n    time.sleep(0.3)\n    return {**state, 'summary': 'late'}\n`,
 			},
 		};
-		render(<Preview app={app} pool={pool} host={fixture()} />);
+		show(<Preview app={app} pool={pool} host={fixture()} />);
 
 		await choose("A long text.");
 		await waitFor(() => expect(state().file).toBe("my_notes.txt"));
@@ -680,7 +667,7 @@ describe("Preview's files", () => {
 			});
 		const host = fixture();
 		host.files["summary.txt"] = "Saved text.";
-		render(<Preview app={UPLOAD} pool={pool} host={host} />);
+		show(<Preview app={UPLOAD} pool={pool} host={host} />);
 
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Save the summary" }),
@@ -694,7 +681,7 @@ describe("Preview's files", () => {
 	});
 
 	test("shows why a download failed", async () => {
-		render(<Preview app={UPLOAD} pool={pool} host={fixture()} />);
+		show(<Preview app={UPLOAD} pool={pool} host={fixture()} />);
 
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Save the summary" }),
@@ -710,7 +697,7 @@ describe("Preview's driver", () => {
 		onPress?: (action: string) => void,
 	): Promise<Driver> {
 		let found: Driver | undefined;
-		render(
+		show(
 			<Preview
 				app={app}
 				pool={pool}
@@ -812,7 +799,7 @@ describe("Preview's driver", () => {
 		const app: App = parse(
 			readFileSync(`${__dirname}/../../tests/apps/upload.yaml`, "utf8"),
 		).app;
-		render(
+		show(
 			<Preview
 				app={app}
 				pool={pool}
@@ -841,7 +828,7 @@ describe("Preview's driver", () => {
 		const app: App = parse(
 			readFileSync(`${__dirname}/../../tests/apps/upload.yaml`, "utf8"),
 		).app;
-		render(
+		show(
 			<Preview
 				app={app}
 				pool={pool}
@@ -870,7 +857,7 @@ describe("Preview's driver", () => {
 
 	test("is withdrawn when the preview goes", async () => {
 		const seen: (Driver | undefined)[] = [];
-		const { unmount } = render(
+		const { unmount } = show(
 			<Preview app={INCREMENT} pool={pool} onDriver={(d) => seen.push(d)} />,
 		);
 		await waitFor(() => expect(seen).toHaveLength(1));

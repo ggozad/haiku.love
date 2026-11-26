@@ -15,7 +15,8 @@ in `haiku.love.yaml`, `qwen` by default, for the chat and the builder. `--host`
 and `--port` set where it listens. A session holds one app. The agent talks
 with the user and makes and changes that app with its `change_app` tool, which
 hands the builder the request, after the current app when there is one, and
-sends the new app as AG-UI state, `{"app": ...}`. A change that fails reaches
+sends the new app as AG-UI state, `{"app": ...}`. The browser shows it in a
+preview beside the chat and runs its handlers on Monty's WebAssembly build. A change that fails reaches
 the agent with the builder's last errors. Each request shows the agent an
 outline of the app, its data in the user's preview and the buttons the user
 pressed since their last message. `use_app` fills inputs and presses buttons in
@@ -86,15 +87,8 @@ deletes sessions, and downloads a session's app. The frontend forwards
 `/api/backend/*` to `HAIKU_LOVE_BACKEND_URL` (`http://127.0.0.1:8000` by
 default), read on each request.
 
-`http://localhost:3000/preview` lists the eval's reference apps and the test
-apps, and opens an App pasted as JSON (the `app` of a row in
-`evals/results/*.jsonl`). Handlers run on Monty's WebAssembly build in the
-browser. A listed app's host functions answer from its case's fixture, and a
-pasted app's from an empty one.
-
 `docker compose up --build` runs the builder and the production frontend: the
-chat at `http://127.0.0.1:30904/` and the preview at
-`http://127.0.0.1:30904/preview`. The builder uses `HAIKU_LOVE_MODEL` (`qwen` by
+chat at `http://127.0.0.1:30904/`. The builder uses `HAIKU_LOVE_MODEL` (`qwen` by
 default) from the mounted `haiku.love.yaml`, and `.env` when it exists, for
 `LOGFIRE_TOKEN`. Sessions live on the `sessions` volume. Only the frontend
 publishes a port.
