@@ -76,8 +76,9 @@ def catalog_for_prompt() -> str:
     return json.dumps(CATALOG.to_json())
 
 
-PLACEMENT = """\
+COMPONENTS = """\
 - Each component is placed in one parent. A Modal shows its trigger where the Modal is placed: put the Modal where its button goes, and never list the trigger anywhere else.
+- A Chart draws the list its data is bound to, so a handler that appends to the list adds a point. Bind `data` to the list's path, name the key of each point's x value in `x`, or a pie slice's label, and the keys of the values drawn in `y`.
 """
 
 LOGIC = """\
@@ -104,7 +105,7 @@ The interface:
 - A button runs a handler: "action": {{"event": {{"name": "<handler name>", "context": {{...}}}}}}. "context" binds each value the handler needs, e.g. {{"title": {{"@path": "/title"}}}}; inside a list template, {{"@path": "name"}} is that item's field.
 - A Button's "checks" disable it while any check fails, e.g. "checks": [{{"condition": {{"@call": "required", "args": {{"value": {{"@path": "/name"}}}}}}, "message": "A name is required"}}]. Function calls use "@call", never "call". "required" passes on false, so a check that a CheckBox is ticked binds the condition to its path: {{"condition": {{"@path": "/accepted"}}}}.
 - Use only components and properties the catalog defines.
-{PLACEMENT}
+{COMPONENTS}
 {LOGIC}
 An example of an app's shape, not of your task: a todo list.
 {json.dumps(EXAMPLE)}
@@ -143,7 +144,7 @@ The interface:
 - A Button's checks disable it while any check fails, e.g. [?required($/name, "A name is required")]. "required" passes on false, so a check that a CheckBox is ticked is ?and([$/accepted, true], "...").
 - Set the initial data in <data>, never with $/path = value in the interface.
 - Use only components and properties the catalog defines.
-{PLACEMENT}
+{COMPONENTS}
 {LOGIC}
 An example of an app's reply, not of your task: a todo list.
 {to_reply(EXAMPLE)}

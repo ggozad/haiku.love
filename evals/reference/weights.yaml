@@ -1,0 +1,19 @@
+data: {day: "", kg: "", entries: []}
+components:
+- {id: root, component: Column, children: [day, kg, add, chart]}
+- {id: day, component: TextField, label: Day, value: {'@path': /day}}
+- {id: kg, component: TextField, label: Weight, value: {'@path': /kg}}
+- id: add
+  component: Button
+  child: add_label
+  action:
+    event:
+      name: add
+      context: {day: {'@path': /day}, kg: {'@path': /kg}}
+- {id: add_label, component: Text, text: Add}
+- {id: chart, component: Chart, kind: line, data: {'@path': /entries}, x: day, y: [kg]}
+handlers:
+  add: |
+    def handle(state, event):
+        entry = {"day": event["day"], "kg": float(event["kg"])}
+        return {**state, "day": "", "kg": "", "entries": state["entries"] + [entry]}

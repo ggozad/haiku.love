@@ -297,6 +297,59 @@
   expect:
     state: {/count: 10}
 
+- id: weights
+  tier: charts
+  description: >-
+    A weight log. Text fields are bound to /day and /kg, both starting empty.
+    A button sends `add`, which appends an object with `day` and `kg` (as a
+    number) to /entries, starting empty, and clears both fields. A line chart
+    draws /entries, with `day` along the x axis and `kg` as its one series.
+  script:
+    - {fill: /day, value: mon}
+    - {fill: /kg, value: "81"}
+    - {press: add}
+    - {fill: /day, value: tue}
+    - {fill: /kg, value: "80.5"}
+    - {press: add}
+    - {fill: /day, value: wed}
+    - {fill: /kg, value: "80"}
+    - {press: add}
+  expect:
+    state:
+      /entries: [{day: mon, kg: 81}, {day: tue, kg: 80.5}, {day: wed, kg: 80}]
+      /day: ""
+      /kg: ""
+    components:
+      - {component: Chart, kind: line, data: /entries, x: day, y: [kg]}
+
+- id: spending
+  tier: charts
+  description: >-
+    Spending by category. Text fields are bound to /category and /amount,
+    both starting empty. A button sends `add`, which adds the amount (as a
+    number) to that category's total in /totals, a list of objects with
+    `category` and `total`, starting empty, appending the category with the
+    amount as its total when it is not in the list yet, and clears both
+    fields. A pie chart draws /totals, one slice per category, named by
+    `category` and sized by `total`.
+  script:
+    - {fill: /category, value: food}
+    - {fill: /amount, value: "12"}
+    - {press: add}
+    - {fill: /category, value: travel}
+    - {fill: /amount, value: "3"}
+    - {press: add}
+    - {fill: /category, value: food}
+    - {fill: /amount, value: "8.5"}
+    - {press: add}
+  expect:
+    state:
+      /totals: [{category: food, total: 20.5}, {category: travel, total: 3}]
+      /category: ""
+      /amount: ""
+    components:
+      - {component: Chart, kind: pie, data: /totals, x: category, y: [total]}
+
 - id: signup
   tier: complex
   description: >-

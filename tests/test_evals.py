@@ -29,6 +29,7 @@ from evals.build import (
     same,
     score,
     select_cases,
+    shows,
 )
 from haiku.love.app import App, Grants
 from haiku.love.builder import builder, edit_description, prompt
@@ -557,3 +558,71 @@ async def test_run_edits_in_the_routes_format(
     )
 
     assert to_reply(start) in str(seen[0][0].parts[-1].content)
+
+
+def test_shows_finds_a_component_by_its_type_and_props():
+    components = [
+        {
+            "id": "c",
+            "component": "Chart",
+            "kind": "line",
+            "data": {"@path": "/points"},
+            "x": "day",
+            "y": ["kg"],
+        },
+        {"id": "t", "component": "Text", "text": "Hi"},
+    ]
+
+    assert shows([], components)
+    assert shows(
+        [{"component": "Chart", "kind": "line", "data": "/points"}], components
+    )
+    assert shows(
+        [{"component": "Text", "text": "Hi"}, {"component": "Chart"}], components
+    )
+    assert not shows([{"component": "Chart", "kind": "pie"}], components)
+    assert not shows([{"component": "Chart", "data": "/other"}], components)
+    assert not shows([{"component": "Chart", "y": ["kg", "x"]}], components)
+    assert not shows([{"component": "Chart", "colour": "red"}], components)
+    assert not shows([{"component": "Text", "text": "/points"}], components)
+
+
+def test_an_expected_component_that_is_missing_fails_only_behaves():
+    case = counter().model_copy(
+        update={
+            "expect": counter().expect.model_copy(
+                update={"components": [{"component": "Chart"}]}
+            )
+        }
+    )
+
+    assert score(counter(), played({"count": 2}))["behaves"] is True
+    assert score(case, played({"count": 2})) == {
+        "ui_valid": True,
+        "logic_runs": True,
+        "behaves": False,
+    }
+
+
+def test_spending_fails_when_the_category_is_not_cleared():
+    [spending] = [c for c in load_cases() if c.id == "spending"]
+    app = App.model_validate(reference(spending))
+    state = {
+        "category": "food",
+        "amount": "",
+        "totals": [
+            {"category": "food", "total": 20.5},
+            {"category": "travel", "total": 3},
+        ],
+    }
+
+    result = Outcome(app=app, played=Played(start=state, state=state))
+
+    assert score(spending, result)["behaves"] is False
+    cleared = {**state, "category": ""}
+    assert (
+        score(spending, Outcome(app=app, played=Played(start=cleared, state=cleared)))[
+            "behaves"
+        ]
+        is True
+    )

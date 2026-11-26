@@ -275,6 +275,11 @@ def test_the_prompt_drops_the_catalogs_message_format_examples():
     assert '"components": {"Text"' in INSTRUCTIONS
 
 
+def test_both_prompts_say_a_chart_draws_its_bound_list():
+    for instructions in (INSTRUCTIONS, EXPRESS_INSTRUCTIONS):
+        assert "A Chart draws the list its data is bound to" in instructions
+
+
 def test_both_prompts_say_a_modal_shows_its_trigger_in_its_own_place():
     for instructions in (INSTRUCTIONS, EXPRESS_INSTRUCTIONS):
         assert "A Modal shows its trigger where the Modal is placed" in instructions

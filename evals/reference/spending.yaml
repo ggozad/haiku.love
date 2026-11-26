@@ -1,0 +1,26 @@
+data: {category: "", amount: "", totals: []}
+components:
+- {id: root, component: Column, children: [category, amount, add, chart]}
+- {id: category, component: TextField, label: Category, value: {'@path': /category}}
+- {id: amount, component: TextField, label: Amount, value: {'@path': /amount}}
+- id: add
+  component: Button
+  child: add_label
+  action:
+    event:
+      name: add
+      context: {category: {'@path': /category}, amount: {'@path': /amount}}
+- {id: add_label, component: Text, text: Add}
+- {id: chart, component: Chart, kind: pie, data: {'@path': /totals}, x: category, y: [total]}
+handlers:
+  add: |
+    def handle(state, event):
+        amount = float(event["amount"])
+        totals = [dict(t) for t in state["totals"]]
+        for total in totals:
+            if total["category"] == event["category"]:
+                total["total"] += amount
+                break
+        else:
+            totals.append({"category": event["category"], "total": amount})
+        return {**state, "category": "", "amount": "", "totals": totals}

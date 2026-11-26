@@ -37,7 +37,7 @@ from pydantic_evals import Case, Dataset
 from pydantic_evals.evaluators import Evaluator, EvaluatorContext
 from pydantic_monty import AsyncMonty
 
-from haiku.love.app import App, Grants, beyond
+from haiku.love.app import App, Grants, beyond, is_binding
 from haiku.love.builder import (
     build,
     builder,
@@ -65,6 +65,8 @@ class Expect(BaseModel):
     files: dict[str, str] = {}
     # Left out, prompts are not checked. Given, the n-th prompt holds each text of the n-th list.
     prompts: list[list[str]] | None = None
+    # Components the app must have: each a component type and props, a bound prop by its path.
+    components: list[dict[str, Any]] = []
 
 
 class BuildCase(BaseModel):
@@ -240,9 +242,26 @@ def score(case: BuildCase, result: Outcome) -> dict[str, bool]:
         and prompted(case.expect.prompts, result.prompts)
         and not result.refused
         and result.app is not None
+        and shows(case.expect.components, result.app.components)
         and not beyond(result.app.grants, case.grants)
     )
     return {"ui_valid": ui_valid, "logic_runs": logic_runs, "behaves": behaves}
+
+
+def shows(expected: list[dict[str, Any]], components: list[dict[str, Any]]) -> bool:
+    """Whether each expected component is among `components`: its type and each prop equal, or bound to the path given."""
+
+    def matches(want: dict[str, Any], have: dict[str, Any]) -> bool:
+        return all(
+            key in have
+            and (
+                have[key] == value
+                or (is_binding(have[key]) and have[key]["@path"] == value)
+            )
+            for key, value in want.items()
+        )
+
+    return all(any(matches(want, have) for have in components) for want in expected)
 
 
 def prompted(expected: list[list[str]] | None, prompts: list[str]) -> bool:

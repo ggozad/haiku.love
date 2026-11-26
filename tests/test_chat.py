@@ -394,6 +394,7 @@ async def test_the_chat_grants_what_an_app_declares(
 
 def test_the_instructions_say_to_name_what_an_app_reaches() -> None:
     assert "tell the user which addresses it reaches" in INSTRUCTIONS
+    assert "line, bar, area, scatter or pie chart" in INSTRUCTIONS
 
 
 async def test_the_instructions_show_the_live_data_and_the_users_presses(
