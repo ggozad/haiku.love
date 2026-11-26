@@ -7,11 +7,19 @@ import {
 	type Snapshot,
 } from "@pydantic/monty/wasm";
 import { type App, describe, LIMITS, type State } from "./app";
-import { type Calls, HostError, type HostName, PARAMETERS } from "./host";
+import {
+	type Bound,
+	type Calls,
+	type FileCalls,
+	HostError,
+	type HostName,
+	onAPath,
+	PARAMETERS,
+} from "./host";
 
 /** How long each host call may take, and a handler in all, in seconds. */
 export interface HostLimits {
-	calls: Record<HostName, number>;
+	calls: Record<HostName | "files", number>;
 	handler: number;
 }
 
@@ -20,6 +28,7 @@ export const HOST_LIMITS: HostLimits = {
 		read_file: 5,
 		write_file: 5,
 		list_files: 5,
+		files: 5,
 		fetch: 10,
 		complete: 60,
 	},
@@ -93,8 +102,9 @@ async function run(
 			let snapshot = await session.feedStart("handle(state, event)", {
 				inputs: { state, event: context },
 			});
+			const files = host.files();
 			while (!(snapshot instanceof MontyComplete)) {
-				snapshot = await answer(snapshot, host, limits, ends, signal);
+				snapshot = await answer(snapshot, host, files, limits, ends, signal);
 			}
 			value = snapshot.output;
 		} finally {
@@ -121,13 +131,15 @@ async function run(
 
 /**
  * Answers one suspension: a host call with its result or error, a host
- * function's name as that function, a sleep within the handler's budget,
- * anything else as `feedRun` does. Nothing starts once the budget is spent,
- * and a sleep past it raises TimeoutError in the handler.
+ * function's name as that function, a sleep within the handler's budget, a
+ * call on the app's files from `files`, anything else as `feedRun` does.
+ * Nothing starts once the budget is spent, and a sleep past it raises
+ * TimeoutError in the handler.
  */
 async function answer(
 	snapshot: Exclude<Snapshot, MontyComplete>,
 	host: Calls,
+	files: FileCalls,
 	limits: HostLimits,
 	ends: number,
 	signal: AbortSignal | undefined,
@@ -160,8 +172,9 @@ async function answer(
 	}
 	if (
 		!(snapshot instanceof FunctionSnapshot) ||
-		snapshot.isOsFunction ||
-		!Object.hasOwn(PARAMETERS, snapshot.functionName)
+		!(snapshot.isOsFunction
+			? onAPath(snapshot.functionName)
+			: Object.hasOwn(PARAMETERS, snapshot.functionName))
 	) {
 		// Monty answers these at once: undefined names, refused OS calls.
 		return snapshot.resumeAuto();
@@ -169,14 +182,19 @@ async function answer(
 	if (left <= 0) {
 		return snapshot.resumeError(new HostError("TimeoutError", spent));
 	}
-	const name = snapshot.functionName as HostName;
-	const own = limits.calls[name];
+	const name = snapshot.functionName;
+	const limit = snapshot.isOsFunction ? "files" : (name as HostName);
+	const own = limits.calls[limit];
 	const [seconds, late] =
-		own <= left ? [own, `${name} took longer than ${own} s`] : [left, spent];
+		own <= left ? [own, `${limit} took longer than ${own} s`] : [left, spent];
+	const until = Date.now() + seconds * 1000;
+	const bound: Bound = (call) =>
+		within(call, (until - Date.now()) / 1000, late, signal);
 	let result: unknown;
 	try {
-		const pending = host[name](snapshot.args, snapshot.kwargs);
-		result = await within(pending, seconds, late, signal);
+		result = await (snapshot.isOsFunction
+			? files(name, snapshot.args, bound)
+			: bound(host[name as HostName](snapshot.args, snapshot.kwargs)));
 	} catch (error) {
 		if (error instanceof Stopped) throw error;
 		return snapshot.resumeError(error);
@@ -202,6 +220,7 @@ export function within<T>(
 			() => settle(() => reject(new HostError("TimeoutError", late))),
 			Math.max(0, seconds * 1000),
 		);
+		if (signal?.aborted) stop();
 		signal?.addEventListener("abort", stop, { once: true });
 		call.then(
 			(value) => settle(() => resolve(value)),

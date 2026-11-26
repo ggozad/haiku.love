@@ -73,7 +73,7 @@ export const LIMITS = { maxFeedDurationSecs: 2, maxMemory: 64 * 1024 * 1024 };
 /** A lower-case DNS name, an IPv4 address or a bracketed IPv6 one, as browsers write them; `ORIGIN` in app.py. */
 const ORIGIN =
 	/^https?:\/\/([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*|\[[0-9a-f:]+\])(:[1-9][0-9]{0,4})?$/;
-const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+export const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 
 /** The plain file name an uploaded file is stored under, as `file_name` in app.py. */
 export function fileName(uploaded: string): string {

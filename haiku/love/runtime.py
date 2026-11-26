@@ -54,6 +54,7 @@ async def run(
                 "handle(state, event)",
                 inputs={"state": state, "event": context},
                 external_lookup=host.functions(),
+                os=host.os,
             )
     except MontyError as error:
         return HandlerFailed(handler=name, kind="raised", message=describe(error))

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { Monty } from "@pydantic/monty/wasm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { parse } from "yaml";
@@ -21,16 +21,11 @@ interface SharedApp {
 	files?: Record<string, string>;
 }
 
-const SHARED = [
-	"counter",
-	"todo",
-	"notes",
-	"weather",
-	"summary",
-	"signup",
-	"log",
-	"upload",
-];
+// Every shared app, as tests/test_interaction.py plays them.
+const SHARED = readdirSync(new URL("tests/apps/", ROOT))
+	.filter((file) => file.endsWith(".yaml"))
+	.map((file) => file.slice(0, -".yaml".length))
+	.sort();
 const shared = (name: string): SharedApp => yaml(`tests/apps/${name}.yaml`);
 const COUNTER = shared("counter").app;
 const TODO = shared("todo").app;

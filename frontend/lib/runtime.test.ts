@@ -503,6 +503,165 @@ describe("act's host functions", () => {
 	});
 });
 
+describe("act's files", () => {
+	const FILES = { files: true };
+
+	test("reads and writes the app's files with pathlib", async () => {
+		const host = new FixtureHost({ files: { "in.txt": "a\nb\n" } });
+		const source =
+			"from pathlib import Path\n" +
+			"def handle(state, event):\n" +
+			"    lines = Path('/files/in.txt').read_text().splitlines()\n" +
+			"    Path('/files/out.txt').write_text(str(len(lines)))\n" +
+			"    names = [p.name for p in Path('/files').iterdir()]\n" +
+			"    return {'names': names, 'there': Path('/files/out.txt').exists()}\n";
+
+		expect(await run(source, FILES, host)).toEqual({
+			names: ["in.txt", "out.txt"],
+			there: true,
+		});
+		expect(host.files).toEqual({ "in.txt": "a\nb\n", "out.txt": "2" });
+	});
+
+	test("reads and writes the app's files with open", async () => {
+		const host = new FixtureHost({ files: { "log.txt": "one\n" } });
+		const source =
+			"def handle(state, event):\n" +
+			"    with open('/files/log.txt', 'a') as f:\n" +
+			"        f.write('two\\n')\n" +
+			"        f.write('three\\n')\n" +
+			"    with open('/files/log.txt') as f:\n" +
+			"        lines = [line.strip() for line in f]\n" +
+			"    with open('/files/copy.txt', 'w') as f:\n" +
+			"        f.write('|'.join(lines))\n" +
+			"    return {'lines': lines}\n";
+
+		expect(await run(source, FILES, host)).toEqual({
+			lines: ["one", "two", "three"],
+		});
+		expect(host.files).toEqual({
+			"log.txt": "one\ntwo\nthree\n",
+			"copy.txt": "one|two|three",
+		});
+	});
+
+	test("raises FileNotFoundError in the handler for a missing file", async () => {
+		const source =
+			"def handle(state, event):\n" +
+			"    try:\n" +
+			"        open('/files/none.txt').read()\n" +
+			"    except FileNotFoundError:\n" +
+			"        return {'missing': True}\n";
+
+		expect(await run(source, FILES, new FixtureHost({}))).toEqual({
+			missing: true,
+		});
+	});
+
+	test("fails a handler that opens a file outside its directory", async () => {
+		const source =
+			"def handle(state, event):\n    open('notes.txt').read()\n    return state\n";
+
+		const result = failed(await run(source, FILES, new FixtureHost({})));
+
+		expect(result.message).toBe(
+			"PermissionError: Permission denied: '/notes.txt'",
+		);
+	});
+
+	test("records a path call outside the contract made without the grant", async () => {
+		const refused: string[] = [];
+		const app: App = {
+			data: {},
+			components: [],
+			handlers: {
+				go: "from pathlib import Path\ndef handle(state, event):\n    try:\n        Path('/files/a.txt').read_bytes()\n    except PermissionError:\n        return {'refused': True}\n",
+			},
+		};
+
+		const result = await act(
+			pool,
+			app,
+			{},
+			"go",
+			{},
+			granted(app, new FixtureHost({}), refused),
+		);
+
+		expect(result).toEqual({ refused: true });
+		expect(refused).toEqual(["files: not granted"]);
+	});
+
+	test("raises TimeoutError in the handler when a file call takes too long", async () => {
+		const host = new FixtureHost({});
+		host.read_file = () => new Promise(() => {});
+		const source =
+			"def handle(state, event):\n" +
+			"    try:\n" +
+			"        open('/files/a.txt').read()\n" +
+			"    except TimeoutError as error:\n" +
+			"        return {'late': str(error)}\n";
+
+		const result = await run(source, FILES, host, {
+			limits: { calls: { ...HOST_LIMITS.calls, files: 0.05 }, handler: 10 },
+		});
+
+		expect(result).toEqual({ late: "files took longer than 0.05 s" });
+	});
+
+	test("starts no file call once the handler's budget is spent", async () => {
+		const host = new FixtureHost({});
+		const source =
+			"from pathlib import Path\n" +
+			"def handle(state, event):\n" +
+			"    try:\n" +
+			"        Path('/files/a.txt').write_text('x')\n" +
+			"    except TimeoutError as error:\n" +
+			"        return {'late': str(error)}\n";
+
+		const result = await run(source, FILES, host, {
+			limits: { calls: HOST_LIMITS.calls, handler: 0 },
+		});
+
+		expect(result).toEqual({ late: "the handler took longer than 0 s" });
+		expect(host.files).toEqual({});
+	});
+
+	test("bounds a file call by the handler's budget when that is shorter", async () => {
+		const host = new FixtureHost({});
+		host.read_file = () => new Promise(() => {});
+		const source =
+			"def handle(state, event):\n" +
+			"    try:\n" +
+			"        open('/files/a.txt').read()\n" +
+			"    except TimeoutError as error:\n" +
+			"        return {'late': str(error)}\n";
+
+		const result = await run(source, FILES, host, {
+			limits: { calls: HOST_LIMITS.calls, handler: 0.05 },
+		});
+
+		expect(result).toEqual({ late: "the handler took longer than 0.05 s" });
+	});
+
+	test("makes no further file call once stopped", async () => {
+		const stop = new AbortController();
+		const host = new FixtureHost({});
+		host.read_file = () => {
+			stop.abort();
+			return new Promise(() => {});
+		};
+		const source =
+			"def handle(state, event):\n    open('/files/a.txt').read()\n    return state\n";
+
+		const result = failed(
+			await run(source, FILES, host, { signal: stop.signal }),
+		);
+
+		expect(result.message).toBe("the app stopped");
+	});
+});
+
 describe("start", () => {
 	const starting = (hook?: string): App => ({
 		data: { count: 1 },

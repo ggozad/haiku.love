@@ -1,4 +1,5 @@
-import { type App, origin } from "./app";
+import { MontyFileHandle } from "@pydantic/monty/wasm";
+import { type App, FILE_NAME, origin } from "./app";
 import { type Backend, HostCallFailed } from "./backend";
 
 export type HostName =
@@ -148,11 +149,40 @@ export const PARAMETERS: Record<HostName, string[]> = {
 	complete: ["prompt"],
 };
 
-/** The host functions as the sandbox calls them, with positional and keyword arguments. */
+/** The OS calls an app's file access comes down to, open() included. */
+export const FILE_CALLS = new Set([
+	"open",
+	"Path.read_text",
+	"Path.write_text",
+	"Path.append_text",
+	"Path.iterdir",
+	"Path.exists",
+	"Path.is_file",
+	"Path.is_dir",
+]);
+
+const FILES = "/files";
+
+/** Whether an OS call works on a path, and so goes to the app's files. */
+export function onAPath(name: string): boolean {
+	return name === "open" || name.startsWith("Path.");
+}
+
+/** Bounds one host call in time. */
+export type Bound = <T>(call: Promise<T>) => Promise<T>;
+
+/** One run's answers to the OS calls on a path, those outside FILE_CALLS refused, each host call it makes within `bound`. */
+export type FileCalls = (
+	name: string,
+	args: unknown[],
+	bound: Bound,
+) => Promise<unknown>;
+
+/** The host functions as the sandbox calls them, with positional and keyword arguments, and the app's files for a run. */
 export type Calls = Record<
 	HostName,
 	(args: unknown[], kwargs: Record<string, unknown>) => Promise<unknown>
->;
+> & { files(): FileCalls };
 
 /**
  * The host as the app's grants allow it. A function not granted is not
@@ -205,6 +235,7 @@ export function granted(app: App, host: Host, refused: string[] = []): Calls {
 		complete: callable("complete", complete, ([prompt]) =>
 			host.complete(prompt),
 		),
+		files: () => appFiles(files, starting, host, refused),
 	};
 }
 
@@ -233,4 +264,99 @@ function argumentsOf(
 		);
 	}
 	return bound;
+}
+
+/**
+ * The app's files in /files for one run, as its grant allows, as host.py's
+ * Host.os. Each file is read from the host at most once, and the run keeps
+ * what it read and what the host has written.
+ */
+function appFiles(
+	granted: boolean,
+	starting: Record<string, string>,
+	host: Host,
+	refused: string[],
+): FileCalls {
+	const known = new Map<string, string | undefined>();
+	const stored = async (file: string, bound: Bound) => {
+		if (!known.has(file)) {
+			let text: string | undefined;
+			try {
+				text = await bound(host.read_file(file));
+			} catch (error) {
+				if (
+					!(error instanceof HostError && error.name === "FileNotFoundError")
+				) {
+					throw error;
+				}
+				text = Object.hasOwn(starting, file) ? starting[file] : undefined;
+			}
+			known.set(file, text);
+		}
+		return known.get(file);
+	};
+	const store = async (file: string, text: string, bound: Bound) => {
+		await bound(host.write_file(file, text));
+		known.set(file, text);
+	};
+	return async (name, args, bound) => {
+		const path = String(args[0]);
+		const denied = new HostError(
+			"PermissionError",
+			`Permission denied: '${path}'`,
+		);
+		if (!granted) {
+			refused.push("files: not granted");
+			throw denied;
+		}
+		if (!FILE_CALLS.has(name)) throw denied;
+		if (path === FILES && (name === "Path.exists" || name === "Path.is_dir")) {
+			return true;
+		}
+		if (path === FILES && name === "Path.is_file") return false;
+		if (path === FILES && name === "Path.iterdir") {
+			const written = await bound(host.list());
+			return Object.keys({ ...starting, ...written })
+				.sort()
+				.map((file) => `${FILES}/${file}`);
+		}
+		const file = path.slice(FILES.length + 1);
+		if (!path.startsWith(`${FILES}/`) || !FILE_NAME.test(file)) {
+			refused.push(`files: ${path} is not an app file`);
+			throw denied;
+		}
+		if (name === "Path.iterdir") {
+			throw new HostError("NotADirectoryError", path);
+		}
+		if (name === "Path.is_dir") return false;
+		if (name === "Path.write_text") {
+			const added = String(args[1]);
+			await store(file, added, bound);
+			return [...added].length;
+		}
+		const mode = String(args[1]);
+		if (name === "open" && !["r", "w", "a"].includes(mode)) throw denied;
+		if (name === "open" && mode === "w") {
+			await store(file, "", bound);
+			return new MontyFileHandle(path, mode);
+		}
+		// The calls left need the file's text.
+		const missing = new HostError("FileNotFoundError", path);
+		const text = await stored(file, bound);
+		if (name === "Path.exists" || name === "Path.is_file") {
+			return text !== undefined;
+		}
+		if (name === "Path.read_text") {
+			if (text === undefined) throw missing;
+			return text;
+		}
+		if (name === "Path.append_text") {
+			const added = String(args[1]);
+			await store(file, (text ?? "") + added, bound);
+			return [...added].length;
+		}
+		if (mode === "r" && text === undefined) throw missing;
+		if (mode === "a") await store(file, text ?? "", bound);
+		return new MontyFileHandle(path, mode);
+	};
 }

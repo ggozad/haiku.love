@@ -1,0 +1,17 @@
+app:
+  data: {}
+  components:
+    - {id: root, component: Column, children: [go]}
+    - {id: go_label, component: Text, text: Go}
+    - {id: go, component: Button, child: go_label, action: {event: {name: go}}}
+  handlers:
+    go: |
+      def handle(state, event):
+          try:
+              open("/files/a.txt", "w").write("x")
+          except PermissionError as error:
+              return {"refused": str(error)}
+          return {"refused": ""}
+script:
+  - {press: go}
+state: {refused: "Permission denied: '/files/a.txt'"}

@@ -722,6 +722,31 @@ describe("ChatPage", () => {
 		);
 	});
 
+	test("runs open() on the session's files", async () => {
+		const notes = reference("notes");
+		const opened: App = {
+			...notes,
+			handlers: {
+				save: "def handle(state, event):\n    with open('/files/notes.txt', 'w') as f:\n        f.write(event['note'])\n    return state\n",
+				load: "def handle(state, event):\n    with open('/files/notes.txt') as f:\n        return {**state, 'note': f.read()}\n",
+			},
+		};
+		const session = backend.add({ state: { app: opened, app_id: "a1" } });
+		backend.files.set(`${session.id}/notes.txt`, "kept");
+		page();
+		await ready();
+
+		fireEvent.click(await screen.findByRole("button", { name: "Load" }));
+		const field = screen.getByRole("textbox", { name: "" });
+		await waitFor(() => expect(field).toHaveProperty("value", "kept"));
+		fireEvent.input(field, { target: { value: "new" } });
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+		await waitFor(() =>
+			expect(backend.files.get(`${session.id}/notes.txt`)).toBe("new"),
+		);
+	});
+
 	test("runs the app's fetch through the backend", async () => {
 		const weather = reference("weather");
 		backend.add({ state: { app: weather, app_id: "a1" } });

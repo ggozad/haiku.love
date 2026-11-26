@@ -1,11 +1,27 @@
 from collections.abc import Callable
+from pathlib import PurePosixPath
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
+from pydantic_monty import NOT_HANDLED, MontyFileHandle
 
-from haiku.love.app import App, origin
+from haiku.love.app import FILE_NAME, App, origin
 
 HostFunction = Literal["read_file", "write_file", "list_files", "fetch", "complete"]
+FILES = PurePosixPath("/files")
+# The calls that also answer for /files itself.
+DIRECTORY_CALLS = {"Path.iterdir", "Path.exists", "Path.is_file", "Path.is_dir"}
+# The OS calls an app's file access comes down to, open() included.
+FILE_CALLS = {
+    "open",
+    "Path.read_text",
+    "Path.write_text",
+    "Path.append_text",
+    "Path.iterdir",
+    "Path.exists",
+    "Path.is_file",
+    "Path.is_dir",
+}
 
 
 class Fixture(BaseModel):
@@ -80,3 +96,55 @@ class Host:
         if not self._completions:
             raise RuntimeError("no completion left")
         return self._completions.pop(0)
+
+    def os(
+        self,
+        *,
+        name: str,
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+        is_async: bool,
+        **_: Any,
+    ) -> Any:
+        """Answers an OS call on the app's files in /files, as its grant allows, and leaves every other call to Monty."""
+        on_a_path = name == "open" or name.startswith("Path.")
+        if name not in FILE_CALLS and (self.grants.files or not on_a_path):
+            return NOT_HANDLED
+        path = PurePosixPath(args[0])
+        denied = PermissionError(f"Permission denied: '{path}'")
+        if not self.grants.files:
+            self.refused.append("files: not granted")
+            raise denied
+        if path == FILES and name in DIRECTORY_CALLS:
+            if name == "Path.iterdir":
+                return [FILES / file for file in self.list_files()]
+            return name != "Path.is_file"
+        if path.parent != FILES or not FILE_NAME.fullmatch(path.name):
+            self.refused.append(f"files: {path} is not an app file")
+            raise denied
+        file = path.name
+        stored = self.files.get(file, self._starting.get(file))
+        match name:
+            case "Path.read_text":
+                if stored is None:
+                    raise FileNotFoundError(str(path))
+                return stored
+            case "Path.write_text" | "Path.append_text":
+                text = args[1]
+                kept = (stored or "") if name == "Path.append_text" else ""
+                self.files[file] = kept + text
+                return len(text)
+            case "Path.iterdir":
+                raise NotADirectoryError(str(path))
+            case "Path.exists" | "Path.is_file":
+                return stored is not None
+            case "Path.is_dir":
+                return False
+        mode = args[1]
+        if mode not in ("r", "w", "a"):
+            raise denied
+        if mode == "r" and stored is None:
+            raise FileNotFoundError(str(path))
+        if mode != "r":
+            self.files[file] = (stored or "") if mode == "a" else ""
+        return MontyFileHandle(str(path), mode)

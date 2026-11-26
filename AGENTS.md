@@ -32,8 +32,8 @@ haiku/                   # NO __init__.py (implicit namespace package)
 └── love/
     ├── config.py        # Config: named models from haiku.love.yaml, app_model (complete's model, the chat's when unset), fetch_allow (hosts fetched at addresses that are not public), unknown fields rejected; load_config()
     ├── app.py           # CATALOG: the basic catalog derived with FileUpload and FileDownload under a haiku.love id; App: data, one A2UI surface, a Monty handler per action, its Grants (files, fetch origins, complete), starting files and `start` hook; validation_errors(), A2UI errors one line per problem, components placed more than once (a Modal's trigger listed elsewhere too), origins and file names (tests/grants.yaml, shared with app.ts), file components without the files grant; file_name(), an upload's stored name; origin(), beyond(); LIMITS
-    ├── host.py          # Host: deterministic read_file/write_file/list_files/fetch/complete from a Fixture, as the App's grants allow: an ungranted name a NameError, a fetch outside the origins a PermissionError, each recorded in `refused`; starting files read when nothing was written and listed with the written ones; the prompts sent to complete
-    ├── runtime.py       # act(): one handler in Monty, the new state or HandlerFailed; start(): the state the app starts with, its start hook run on the initial data
+    ├── host.py          # Host: deterministic read_file/write_file/list_files/fetch/complete from a Fixture, as the App's grants allow: an ungranted name a NameError, a fetch outside the origins a PermissionError, each recorded in `refused`; starting files read when nothing was written and listed with the written ones; the prompts sent to complete; Host.os, Monty's OS hook answering the app's files in /files
+    ├── runtime.py       # act(): one handler in Monty, the host's functions and its OS hook, the new state or HandlerFailed; start(): the state the app starts with, its start hook run on the initial data
     ├── interaction.py   # play(): from the start hook's state, Fill/Press/Upload steps through a2ui-core's headless renderer, Press on Buttons only, `within` a container or expecting `disabled`, Upload through the FileUpload bound to a path; the state per step; NotReachable, Rejected
     ├── builder.py       # chat_model(ModelConfig); builder(): the agent whose output is a validated App; prompt(), build(), edit_description() (the current app as the route writes it, then the change), retry_text(), rejection(); INSTRUCTIONS (JSON modes) and EXPRESS_INSTRUCTIONS share LOGIC; EXAMPLE (the todo app)
     ├── express.py       # parse_express(): an App from an Express reply (<a2ui>, <data>, <handler>, an optional <hook name="start">, and optional <grants> and <files> JSON sections), every problem a ModelRetry; to_express(), to_reply()
@@ -65,9 +65,9 @@ frontend/                # Next.js; apps run in the browser
     ├── chat.ts          # segments(), activitySummary(), runTurn() with its checkpoint undo and custom events, drafts and the pending run in sessionStorage
     ├── proxy.ts         # proxy(): forwards a request to the backend, streaming both bodies; backendUrl() from HAIKU_LOVE_BACKEND_URL; route.test.ts checks /api/backend/* takes every method Backend sends
     ├── utils.ts         # cn(), for the shadcn/ui parts
-    ├── host.ts          # Host: FixtureHost (as host.py) and SessionHost (the session's files, fetch and complete through the backend); granted(): the app's grants, refusals and starting files, arguments bound as Python binds them
+    ├── host.ts          # Host: FixtureHost (as host.py) and SessionHost (the session's files, fetch and complete through the backend); granted(): the app's grants, refusals and starting files, arguments bound as Python binds them, and files(), one run's answers to the OS calls on /files, as Host.os, reading each file once
     ├── app.ts           # App, LIMITS, CATALOG as app.py's, fileName(), operations(), processor(); validationErrors(): the app's shape, A2UI errors, components placed more than once, actions with no handler, handlers and hooks that do not load, grants, files and file components
-    ├── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, driving its snapshots: each host call within its limit (HOST_LIMITS) and the handler's budget, a sleep answered within it, a stop signal; the new state or a HandlerFailed; start(), as runtime.py
+    ├── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, driving its snapshots: each host call and each OS call on /files within its limit (HOST_LIMITS) and the handler's budget, a sleep answered within it, a stop signal; the new state or a HandlerFailed; start(), as runtime.py
     └── play.ts          # play(): from the start hook's state, Fill/Press/Upload steps through web_core, as interaction.py; drive() takes them on a rendered surface, the preview's included; failureText(); parity tests play tests/apps and every eval case on its reference app and fixture, checking files, prompts and refusals
 frontend/test/backend.ts # a stub backend for component tests: the session routes, files, fetch and complete in memory, scripted AG-UI runs
 tests/apps/              # hand-written apps with a script, a fixture and the expected state and files; frontend/lib/play.test.ts plays them
@@ -82,8 +82,31 @@ tests/apps/              # hand-written apps with a script, a fixture and the ex
   `{"files": bool, "fetch": [origin, ...], "complete": bool}`, and a function
   it is not granted is not defined. An origin is `scheme://host[:port]` as a
   browser writes it. Starting files are read where nothing was written.
+- An app granted `files` has one flat directory, `/files`. `/files/<name>` is
+  the app's file `<name>`, a name matching `FILE_NAME`. Starting files are
+  there until a write replaces them. Monty turns file access, `open()`
+  included, into eight OS calls, and a target answers exactly these:
+  - `Path.read_text(p)`: the text. A missing file raises `FileNotFoundError`.
+  - `Path.write_text(p, s)`: replaces or creates the file.
+  - `Path.append_text(p, s)`: appends, creating a missing file.
+  - Both writes return the count of characters written, Python's `len(s)`.
+  - `Path.iterdir("/files")`: `/files/<name>` for each file, starting files
+    included, sorted. On a file it raises `NotADirectoryError`.
+  - `Path.exists(p)` and `Path.is_file(p)`: whether the file exists.
+    `Path.is_dir(p)` is false for a file. `/files` exists and is a
+    directory, not a file.
+  - `open(p, mode)` with mode `r`, `w` or `a`, which Monty passes in
+    canonical form: `r` raises `FileNotFoundError` for a missing file, `w`
+    creates or empties the file, `a` creates a missing one, empty. It
+    returns a `MontyFileHandle(p, mode)`. Monty then reads through
+    `Path.read_text` and writes each `write()` through `Path.append_text`.
+    Any other mode raises `PermissionError`.
+- Every other OS call raises `PermissionError`, and so does a path that is
+  not an app file. Without the `files` grant every file call raises
+  `PermissionError`. Both refusals are recorded, as `files: not granted` and
+  `files: <path> is not an app file`.
 - In the browser, `act()` drives Monty's snapshots and awaits each host call:
-  files 5 s, fetch 10 s, complete 60 s, 90 s for the handler in all. A timeout
+  files 5 s (each file call too), fetch 10 s, complete 60 s, 90 s for the handler in all. A timeout
   raises `TimeoutError` in the handler.
 - `hooks.start`, when the app has it, is a handler run on the initial data
   with an empty event each time the app starts from it. Its result is the
@@ -208,6 +231,9 @@ Each entry is the trap and what to do.
 - **`ollama-box` (tailnet) serves Ollama** at `http://ollama-box:11434/v1`. Its
   `gemma4:e4b` is GGUF Q4_K_M; the laptop's `gemma4:e4b-mlx` is a different
   quantization, so runs on the two do not pair.
+- **Monty has no `io` or `csv` module.** A handler parses CSV with `split`.
+  `open()` reaches the host as `open` and then `Path.read_text` or one
+  `Path.append_text` per `write()`, never as a file descriptor.
 - **Monty's wasm build returns a dict as a `Map`**, a set as a `Set`, a
   tuple as an `Array` with an own `__tuple__` property, and an integer
   beyond ±2**53 as a `bigint`. `act()` turns the new state into JSON and

@@ -1,0 +1,62 @@
+app:
+  data: {}
+  components:
+    - {id: root, component: Column, children: [go]}
+    - {id: go_label, component: Text, text: Go}
+    - {id: go, component: Button, child: go_label, action: {event: {name: go}}}
+  handlers:
+    go: |
+      from pathlib import Path
+
+      def refused(path):
+          try:
+              open(path).read()
+          except PermissionError as error:
+              return str(error)
+          return "read"
+
+      def handle(state, event):
+          with open("/files/emptied.txt", "w") as f:
+              pass
+          open("/files/created.txt", "a").close()
+          with open("/files/log.txt", "a") as f:
+              f.write("two\n")
+              f.write("three\n")
+          counted = Path("/files/note.txt").write_text("né😀")
+          try:
+              Path("/files/missing.txt").read_text()
+              missing = "found"
+          except FileNotFoundError:
+              missing = "missing"
+          with open("/files/log.txt") as f:
+              lines = [line.strip() for line in f]
+          return {
+              "names": [p.name for p in Path("/files").iterdir() if p.is_file()],
+              "is_dir": Path("/files").is_dir(),
+              "lines": lines,
+              "counted": counted,
+              "missing": missing,
+              "exists": [Path("/files/log.txt").exists(), Path("/files/missing.txt").exists()],
+              "outside": refused("/notes.txt"),
+              "nested": refused("/files/sub/a.txt"),
+              "bad_name": refused("/files/.hidden"),
+          }
+  grants: {files: true}
+  files: {log.txt: "one\n", emptied.txt: "full"}
+script:
+  - {press: go}
+state:
+  names: [created.txt, emptied.txt, log.txt, note.txt]
+  is_dir: true
+  lines: [one, two, three]
+  counted: 3
+  missing: missing
+  exists: [true, false]
+  outside: "Permission denied: '/notes.txt'"
+  nested: "Permission denied: '/files/sub/a.txt'"
+  bad_name: "Permission denied: '/files/.hidden'"
+files:
+  emptied.txt: ""
+  created.txt: ""
+  log.txt: "one\ntwo\nthree\n"
+  note.txt: "né😀"

@@ -180,3 +180,112 @@ async def test_a_start_hook_that_fails_names_the_hook(pool: AsyncMonty):
 
     assert isinstance(failed, HandlerFailed)
     assert (failed.handler, failed.kind) == ("hooks.start", "state")
+
+
+def files_host(files: dict[str, str] = {}, starting: dict[str, str] = {}) -> Host:
+    return Host(
+        Fixture(files=files),
+        App(
+            data={},
+            components=[],
+            handlers={},
+            grants=Grants(files=True),
+            files=starting,
+        ),
+    )
+
+
+async def test_a_handler_reads_and_writes_its_files_with_pathlib(pool: AsyncMonty):
+    host = files_host(starting={"in.txt": "a\nb\n"})
+    source = (
+        "from pathlib import Path\n"
+        "def handle(state, event):\n"
+        "    lines = Path('/files/in.txt').read_text().splitlines()\n"
+        "    Path('/files/out.txt').write_text(str(len(lines)))\n"
+        "    names = [p.name for p in Path('/files').iterdir()]\n"
+        "    return {'names': names, 'there': Path('/files/out.txt').exists()}\n"
+    )
+
+    assert await run(pool, source, host) == {
+        "names": ["in.txt", "out.txt"],
+        "there": True,
+    }
+    assert host.files == {"out.txt": "2"}
+
+
+async def test_a_handler_reads_and_writes_its_files_with_open(pool: AsyncMonty):
+    host = files_host(files={"log.txt": "one\n"})
+    source = (
+        "def handle(state, event):\n"
+        "    with open('/files/log.txt', 'a') as f:\n"
+        "        f.write('two\\n')\n"
+        "        f.write('three\\n')\n"
+        "    with open('/files/log.txt') as f:\n"
+        "        lines = [line.strip() for line in f]\n"
+        "    with open('/files/copy.txt', 'w') as f:\n"
+        "        f.write('|'.join(lines))\n"
+        "    return {'lines': lines}\n"
+    )
+
+    assert await run(pool, source, host) == {"lines": ["one", "two", "three"]}
+    assert host.files == {"log.txt": "one\ntwo\nthree\n", "copy.txt": "one|two|three"}
+
+
+async def test_a_missing_file_raises_file_not_found_in_the_handler(pool: AsyncMonty):
+    source = (
+        "def handle(state, event):\n"
+        "    try:\n"
+        "        open('/files/none.txt').read()\n"
+        "    except FileNotFoundError:\n"
+        "        return {'missing': True}\n"
+        "    return state\n"
+    )
+
+    assert await run(pool, source, files_host()) == {"missing": True}
+
+
+async def test_a_file_outside_the_apps_directory_fails_the_handler(pool: AsyncMonty):
+    host = files_host()
+    source = (
+        "def handle(state, event):\n    open('notes.txt').read()\n    return state\n"
+    )
+
+    result = await run(pool, source, host)
+
+    assert isinstance(result, HandlerFailed)
+    assert "PermissionError" in result.message
+    assert host.refused == ["files: /notes.txt is not an app file"]
+
+
+async def test_a_path_call_outside_the_contract_without_the_grant_is_recorded(
+    pool: AsyncMonty,
+):
+    source = (
+        "from pathlib import Path\n"
+        "def handle(state, event):\n"
+        "    try:\n"
+        "        Path('/files/a.txt').read_bytes()\n"
+        "    except PermissionError:\n"
+        "        return {'refused': True}\n"
+    )
+    app = app_with(source)
+    host = Host(Fixture(), app)
+
+    assert await act(pool, app, {}, "go", {}, host) == {"refused": True}
+    assert host.refused == ["files: not granted"]
+
+
+async def test_file_access_without_the_grant_fails_the_handler(pool: AsyncMonty):
+    source = (
+        "from pathlib import Path\n"
+        "def handle(state, event):\n"
+        "    return {'x': Path('/files/a.txt').read_text()}\n"
+    )
+    app = app_with(source)
+    host = Host(Fixture(files={"a.txt": "x"}), app)
+
+    result = await act(pool, app, {}, "go", {}, host)
+
+    assert isinstance(result, HandlerFailed)
+    assert "PermissionError" in result.message
+    assert host.refused == ["files: not granted"]

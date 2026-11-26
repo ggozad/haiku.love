@@ -1,4 +1,8 @@
+from pathlib import PurePosixPath
+from typing import Any
+
 import pytest
+from pydantic_monty import NOT_HANDLED
 
 from haiku.love.app import App, Grants
 from haiku.love.host import Fixture, Host
@@ -135,3 +139,182 @@ def test_complete_records_each_prompt():
     host.functions()["complete"]("second")
 
     assert host.prompts == ["first", "second"]
+
+
+def call(host: Host, name: str, *args: str, **extra: Any) -> Any:
+    """An OS call as Monty makes it, its path a PurePosixPath."""
+    return host.os(
+        name=name,
+        args=(PurePosixPath(args[0]), *args[1:]),
+        kwargs={},
+        is_async=True,
+        **extra,
+    )
+
+
+FILES = Grants(files=True)
+
+
+def test_an_app_reads_its_files_written_and_starting():
+    host = Host(Fixture(files={"a.txt": "written"}), app(FILES, {"b.txt": "start"}))
+
+    assert call(host, "Path.read_text", "/files/a.txt") == "written"
+    assert call(host, "Path.read_text", "/files/b.txt") == "start"
+
+
+def test_reading_a_missing_app_file_raises_file_not_found():
+    host = Host(Fixture(), app(FILES))
+
+    with pytest.raises(FileNotFoundError, match="/files/a.txt"):
+        call(host, "Path.read_text", "/files/a.txt")
+
+
+def test_write_text_replaces_a_file_and_counts_code_points():
+    host = Host(Fixture(files={"a.txt": "old"}), app(FILES))
+
+    assert call(host, "Path.write_text", "/files/a.txt", "né😀") == 3
+    assert host.files == {"a.txt": "né😀"}
+
+
+def test_append_text_appends_to_a_starting_file_and_creates_a_missing_one():
+    host = Host(Fixture(), app(FILES, {"log.txt": "one\n"}))
+
+    assert call(host, "Path.append_text", "/files/log.txt", "two\n") == 4
+    assert call(host, "Path.append_text", "/files/log.txt", "é") == 1
+    assert call(host, "Path.append_text", "/files/new.txt", "x") == 1
+    assert host.files == {"log.txt": "one\ntwo\né", "new.txt": "x"}
+
+
+def test_iterdir_lists_the_starting_and_written_files_in_order():
+    host = Host(Fixture(files={"c.txt": "", "a.txt": ""}), app(FILES, {"b.txt": ""}))
+
+    assert call(host, "Path.iterdir", "/files") == [
+        PurePosixPath("/files/a.txt"),
+        PurePosixPath("/files/b.txt"),
+        PurePosixPath("/files/c.txt"),
+    ]
+
+
+def test_iterdir_on_a_file_raises():
+    host = Host(Fixture(files={"a.txt": ""}), app(FILES))
+
+    with pytest.raises(NotADirectoryError, match="/files/a.txt"):
+        call(host, "Path.iterdir", "/files/a.txt")
+
+
+def test_exists_sees_the_directory_and_its_files():
+    host = Host(Fixture(files={"a.txt": ""}), app(FILES, {"b.txt": ""}))
+
+    assert call(host, "Path.exists", "/files") is True
+    assert call(host, "Path.exists", "/files/a.txt") is True
+    assert call(host, "Path.exists", "/files/b.txt") is True
+    assert call(host, "Path.exists", "/files/c.txt") is False
+
+
+def test_is_file_and_is_dir_tell_the_files_from_the_directory():
+    host = Host(Fixture(files={"a.txt": ""}), app(FILES, {"b.txt": ""}))
+
+    assert call(host, "Path.is_dir", "/files") is True
+    assert call(host, "Path.is_file", "/files") is False
+    assert call(host, "Path.is_file", "/files/a.txt") is True
+    assert call(host, "Path.is_file", "/files/b.txt") is True
+    assert call(host, "Path.is_file", "/files/c.txt") is False
+    assert call(host, "Path.is_dir", "/files/a.txt") is False
+
+
+def test_open_for_reading_needs_the_file():
+    host = Host(Fixture(), app(FILES, {"a.txt": "x"}))
+
+    handle = call(host, "open", "/files/a.txt", "r")
+
+    assert (handle.path, handle.mode) == ("/files/a.txt", "r")
+    with pytest.raises(FileNotFoundError, match="/files/b.txt"):
+        call(host, "open", "/files/b.txt", "r")
+    assert host.files == {}
+
+
+def test_open_for_writing_empties_or_creates_the_file():
+    host = Host(Fixture(files={"a.txt": "old"}), app(FILES))
+
+    call(host, "open", "/files/a.txt", "w")
+    call(host, "open", "/files/b.txt", "w")
+
+    assert host.files == {"a.txt": "", "b.txt": ""}
+
+
+def test_open_for_appending_keeps_the_file_or_creates_it_empty():
+    host = Host(Fixture(files={"a.txt": "kept"}), app(FILES, {"s.txt": "start"}))
+
+    handle = call(host, "open", "/files/a.txt", "a")
+    call(host, "open", "/files/s.txt", "a")
+    call(host, "open", "/files/new.txt", "a")
+
+    assert handle.mode == "a"
+    assert host.files == {"a.txt": "kept", "s.txt": "start", "new.txt": ""}
+
+
+@pytest.mark.parametrize("mode", ["rb", "wb", "r+", "w+", "x"])
+def test_open_refuses_a_mode_other_than_text_read_write_or_append(mode: str):
+    host = Host(Fixture(files={"a.txt": "x"}), app(FILES))
+
+    with pytest.raises(PermissionError, match="/files/a.txt"):
+        call(host, "open", "/files/a.txt", mode)
+    assert host.files == {"a.txt": "x"}
+
+
+@pytest.mark.parametrize(
+    ("name", "args"),
+    [
+        ("Path.read_text", ("/files/a.txt",)),
+        ("Path.write_text", ("/files/a.txt", "x")),
+        ("Path.append_text", ("/files/a.txt", "x")),
+        ("Path.iterdir", ("/files",)),
+        ("Path.exists", ("/files/a.txt",)),
+        ("open", ("/files/a.txt", "r")),
+    ],
+)
+def test_file_calls_without_the_files_grant_are_refused_and_recorded(
+    name: str, args: tuple[str, ...]
+):
+    host = Host(Fixture(files={"a.txt": "x"}), app())
+
+    with pytest.raises(PermissionError, match="Permission denied"):
+        call(host, name, *args)
+    assert host.refused == ["files: not granted"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/notes.txt", "/files/sub/a.txt", "/files/.hidden", "/files/../a.txt", "/"],
+)
+def test_a_path_that_is_not_an_app_file_is_refused_and_recorded(path: str):
+    host = Host(Fixture(), app(FILES))
+
+    with pytest.raises(PermissionError, match="Permission denied"):
+        call(host, "Path.read_text", path)
+    assert host.refused == [f"files: {path} is not an app file"]
+
+
+@pytest.mark.parametrize("name", ["Path.unlink", "Path.read_bytes"])
+def test_other_path_calls_without_the_files_grant_are_refused_and_recorded(
+    name: str,
+):
+    host = Host(Fixture(files={"a.txt": "x"}), app())
+
+    with pytest.raises(PermissionError, match="Permission denied"):
+        call(host, name, "/files/a.txt")
+    assert host.refused == ["files: not granted"]
+
+
+@pytest.mark.parametrize("name", ["Path.unlink", "Path.read_bytes", "os.getenv"])
+def test_other_os_calls_are_left_to_monty(name: str):
+    host = Host(Fixture(files={"a.txt": "x"}), app(FILES))
+
+    assert call(host, name, "/files/a.txt") is NOT_HANDLED
+    assert host.refused == []
+
+
+def test_the_os_hook_takes_keywords_monty_may_add():
+    host = Host(Fixture(files={"a.txt": "x"}), app(FILES))
+
+    assert call(host, "Path.read_text", "/files/a.txt", later=True) == "x"
