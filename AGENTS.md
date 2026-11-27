@@ -239,8 +239,8 @@ Each entry is the trap and what to do.
 - **`ollama-box` (tailnet) serves Ollama** at `http://ollama-box:11434/v1`. Its
   `gemma4:e4b` is GGUF Q4_K_M; the laptop's `gemma4:e4b-mlx` is a different
   quantization, so runs on the two do not pair.
-- **Monty has no `io` or `csv` module.** A handler parses CSV with `split`.
-  `open()` reaches the host as `open` and then `Path.read_text` or one
+- **Monty has no `io` module.** A handler parses CSV with
+  `csv.DictReader(text.splitlines())`. `open()` reaches the host as `open` and then `Path.read_text` or one
   `Path.append_text` per `write()`, never as a file descriptor.
 - **Monty's wasm build returns a dict as a `Map`**, a set as a `Set`, a
   tuple as an `Array` with an own `__tuple__` property, and an integer

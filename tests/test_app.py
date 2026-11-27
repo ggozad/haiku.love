@@ -472,6 +472,22 @@ def test_hooks_of_the_wrong_shape_are_refused(hooks: Any):
         )
 
 
+async def test_an_import_inside_a_handler_that_fails_is_reported(pool: AsyncMonty):
+    source = "def handle(state, event):\n    import csv\n    from io import StringIO\n    return state\n"
+    app = App(data={}, components=BUTTON, handlers={"go": source})
+
+    assert await validation_errors(pool, app) == [
+        "handler 'go': ModuleNotFoundError: No module named 'io'"
+    ]
+
+
+async def test_imports_inside_a_handler_that_succeed_are_valid(pool: AsyncMonty):
+    source = "def handle(state, event):\n    import csv, json\n    from pathlib import Path\n    return state\n"
+    app = App(data={}, components=BUTTON, handlers={"go": source})
+
+    assert await validation_errors(pool, app) == []
+
+
 async def test_a_start_hook_that_does_not_load_is_reported(pool: AsyncMonty):
     app = App(
         data={},

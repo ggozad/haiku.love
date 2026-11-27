@@ -1,3 +1,4 @@
+import ast
 import ipaddress
 import re
 from collections.abc import Iterator
@@ -277,7 +278,7 @@ def placement_errors(components: list[dict[str, Any]]) -> list[str]:
 
 
 async def validation_errors(pool: AsyncMonty, app: App) -> list[str]:
-    """Why the app cannot run: A2UI errors, components placed more than once, actions with no handler, handlers and hooks that do not load, grants and files."""
+    """Why the app cannot run: A2UI errors, components placed more than once, actions with no handler, handlers and hooks that do not load or import what Monty lacks, grants and files."""
     by_id = {c["id"]: c for c in app.components if isinstance(c.get("id"), str)}
     errors = [
         f"A2UI: {line}"
@@ -298,6 +299,10 @@ async def validation_errors(pool: AsyncMonty, app: App) -> list[str]:
             async with pool.checkout(limits=LIMITS) as session:
                 await session.feed_run(source)
                 await session.feed_run("handle")
+                # An import inside handle() runs only when it is called.
+                for node in ast.walk(ast.parse(source)):
+                    if isinstance(node, ast.Import | ast.ImportFrom):
+                        await session.feed_run(ast.unparse(node))
         except MontyError as error:
             errors.append(f"{kind} '{name}': {describe(error)}")
     return errors + grant_errors(app)

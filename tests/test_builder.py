@@ -292,11 +292,12 @@ def test_both_prompts_say_how_an_app_declares_grants_and_starting_files():
     assert "<files>" in EXPRESS_INSTRUCTIONS
 
 
-def test_both_prompts_let_handlers_import_pathlib():
+def test_both_prompts_name_the_importable_modules_and_how_to_read_a_csv():
     for instructions in (INSTRUCTIONS, EXPRESS_INSTRUCTIONS):
-        assert "json, math, re, datetime, collections, itertools and pathlib" in (
+        assert "json, math, re, datetime, collections, itertools, csv and pathlib" in (
             instructions
         )
+        assert "csv.DictReader(text.splitlines())" in instructions
 
 
 def test_the_prompts_example_is_the_todo_app():
