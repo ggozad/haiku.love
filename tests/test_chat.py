@@ -24,6 +24,7 @@ from haiku.love.app import CATALOG
 from haiku.love.builder import EXAMPLE, builder, edit_description, prompt, rejection
 from haiku.love.chat import (
     CHAT_GRANTS,
+    DATA_LIMIT,
     INSTRUCTIONS,
     Answer,
     AppStepsEvent,
@@ -530,6 +531,26 @@ async def test_using_the_app_sends_the_steps_to_the_browser_and_returns_its_answ
     ]
     assert deps.live["data"] == milk
     assert not browser.waiting("s1", event.command)
+
+
+async def test_the_agent_sees_a_large_data_model_cut(
+    pool: AsyncMonty, chat_replying: Any, builder_replying: Any
+) -> None:
+    talk, said = chat_replying([("use", [{"press": "inc"}])], "Drawn.")
+    build, _ = builder_replying("tool")
+    large = {"image": "x" * DATA_LIMIT}
+    whole = json.dumps(large)
+    cut = f"{whole[:DATA_LIMIT]}… (cut, {len(whole)} characters in all)"
+    browser = Browser({"start": {"count": 0}, "states": [large]})
+
+    deps, _ = await use(pool, talk, build, browser, {"app": COUNTER, "app_id": "a1"})
+
+    assert tool_returns(said[1]) == [
+        f'The app started with: {{"count": 0}}\nAfter step 1: {cut}'
+    ]
+    [after] = instructions(said[1:])
+    assert after is not None and f"Its data now: {cut}." in after
+    assert deps.live["data"] == large
 
 
 async def test_using_the_app_reports_the_step_that_failed(

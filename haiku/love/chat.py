@@ -128,6 +128,18 @@ class ChatDeps:
     files: Callable[[str], Awaitable[dict[str, str]]] = no_files
 
 
+# The most of the app's data, as JSON, the agent is shown at once.
+DATA_LIMIT = 4000
+
+
+def data_text(data: Any) -> str:
+    """The app's data as JSON, cut at DATA_LIMIT characters."""
+    text = json.dumps(data)
+    if len(text) <= DATA_LIMIT:
+        return text
+    return f"{text[:DATA_LIMIT]}… (cut, {len(text)} characters in all)"
+
+
 def shown(value: Any) -> str:
     """How the outline shows a value: a string in quotes, a binding as its path."""
     if isinstance(value, str):
@@ -228,7 +240,7 @@ async def on_screen(ctx: RunContext[ChatDeps]) -> str:
     if grants.files:
         stored = await ctx.deps.files(ctx.deps.state["files_id"])
         text += listed({**app.get("files", {}), **stored})
-    text += f"\nIts data now: {json.dumps(data)}."
+    text += f"\nIts data now: {data_text(data)}."
     if live["presses"]:
         pressed = ", ".join(
             f"{p['action']} {json.dumps(p['context'])}" for p in live["presses"]
@@ -304,10 +316,10 @@ async def use_app(ctx: RunContext[ChatDeps], steps: list[Step]) -> str:
     lines = (
         []
         if answer.start is None
-        else [f"The app started with: {json.dumps(answer.start)}"]
+        else [f"The app started with: {data_text(answer.start)}"]
     )
     lines += [
-        f"After step {number}: {json.dumps(state)}"
+        f"After step {number}: {data_text(state)}"
         for number, state in enumerate(answer.states, 1)
     ]
     if answer.failure is not None:
