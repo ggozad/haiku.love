@@ -241,42 +241,6 @@ describe("Preview", () => {
 
 		await waitFor(() => expect(state()).toEqual({ count: 3, name: "" }));
 		expect(host.files).toEqual({ "n.txt": "one" });
-		await waitFor(() =>
-			expect(screen.getByTestId("files").textContent).toBe("n.txt\none"),
-		);
-	});
-
-	test("shows that an app granted files has none yet", async () => {
-		show(
-			<Preview app={{ ...INCREMENT, grants: { files: true } }} pool={pool} />,
-		);
-
-		expect((await screen.findByTestId("files")).textContent).toBe(
-			"No files yet.",
-		);
-	});
-
-	test("shows the app's starting files under the written ones", async () => {
-		const app = {
-			...INCREMENT,
-			grants: { files: true },
-			files: { "a.txt": "start", "b.txt": "start" },
-		};
-		const host = new FixtureHost({ files: { "b.txt": "written" } });
-		show(<Preview app={app} pool={pool} host={host} />);
-
-		await waitFor(() =>
-			expect(screen.getByTestId("files").textContent).toBe(
-				"a.txt\nstart\n\nb.txt\nwritten",
-			),
-		);
-	});
-
-	test("shows no files for an app not granted them", async () => {
-		show(<Preview app={INCREMENT} pool={pool} />);
-
-		await screen.findByRole("button", { name: "Go" });
-		expect(screen.queryByTestId("files")).toBeNull();
 	});
 
 	test("refuses a host call the app is not granted", async () => {

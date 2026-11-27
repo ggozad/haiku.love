@@ -63,7 +63,7 @@ interface Props {
 	limits?: HostLimits;
 }
 
-/** An app's surface with its handlers on Monty, its last handler failure, Reset and its files. */
+/** An app's surface with its handlers on Monty, its last handler failure, and Reset. */
 export function Preview({
 	app,
 	pool,
@@ -104,14 +104,6 @@ export function Preview({
 	const generation = useRef(0);
 	const [source] = useState(() => host ?? new FixtureHost({}));
 	const [hosted] = useState(() => granted(app, source));
-	// The app's files, for an app granted them: its starting files under the written ones.
-	const [files, setFiles] = useState<Record<string, string>>();
-	const showFiles = () => {
-		if (!app.grants?.files) return;
-		source
-			.list()
-			.then((written) => setFiles({ ...app.files, ...written }), ignore);
-	};
 	// Aborts the handler running, at a reset or unmount.
 	const stopping = useRef(new AbortController());
 
@@ -122,7 +114,6 @@ export function Preview({
 			report.current.onChange?.(structuredClone(surface.dataModel.get("/")));
 		});
 		if (start === undefined) starting();
-		else showFiles();
 		return () => {
 			subscription.unsubscribe();
 			generation.current += 1;
@@ -170,7 +161,6 @@ export function Preview({
 		done();
 		if (result instanceof HandlerFailed) setFailure(result);
 		else update(result);
-		showFiles();
 		setBusy(false);
 	}
 
@@ -200,7 +190,6 @@ export function Preview({
 		} catch (error) {
 			return callFailed("upload", error);
 		}
-		showFiles();
 	}
 
 	const fileActions: Files = {
@@ -283,8 +272,8 @@ export function Preview({
 
 	/** Runs the app's start hook into the data, if it has one. */
 	function starting() {
-		if (app.hooks?.start === undefined) showFiles();
-		else inGeneration((signal) => begin(pool, app, hosted, { signal, limits }));
+		if (app.hooks?.start !== undefined)
+			inGeneration((signal) => begin(pool, app, hosted, { signal, limits }));
 	}
 
 	function run(action: ActionPayload) {
@@ -311,7 +300,6 @@ export function Preview({
 							store,
 							async run(action) {
 								const result = await handled(action);
-								showFiles();
 								if (result instanceof HandlerFailed) {
 									setFailure(result);
 									return result;
@@ -369,16 +357,6 @@ export function Preview({
 			>
 				Reset
 			</button>
-			{files && (
-				<pre
-					data-testid="files"
-					className="overflow-auto rounded bg-neutral-100 p-3 text-xs"
-				>
-					{Object.entries(files)
-						.map(([name, text]) => `${name}\n${text}`)
-						.join("\n\n") || "No files yet."}
-				</pre>
-			)}
 		</div>
 	);
 }

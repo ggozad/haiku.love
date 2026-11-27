@@ -60,7 +60,7 @@ frontend/                # Next.js; apps run in the browser
 │   ├── files.tsx        # FileUpload and FileDownload in React, reaching the preview through FilesContext
 │   ├── chart.tsx        # Chart in React on Recharts: chartValue(), the values drawn, a gap or a left-out slice for one that is missing
 │   ├── rendered.ts      # RENDERED, the app's catalog with FileUpload, FileDownload and Chart in React
-│   └── Preview.tsx      # one app: A2uiSurface on RENDERED, uploads stored and downloads saved through its host, with Markdown from @a2ui/markdown-it, the start hook on a new app and at Reset (none when it resumes from live data), handlers through act() on its host as the grants allow, the user's presses and a Driver's steps one at a time, inert while one runs, the last failure, Reset (disabled while a driver runs) and the files; Reset and unmount stop a handler or the hook mid-call
+│   └── Preview.tsx      # one app: A2uiSurface on RENDERED, uploads stored and downloads saved through its host, with Markdown from @a2ui/markdown-it, the start hook on a new app and at Reset (none when it resumes from live data), handlers through act() on its host as the grants allow, the user's presses and a Driver's steps one at a time, inert while one runs, the last failure, and Reset (disabled while a driver runs); Reset and unmount stop a handler or the hook mid-call
 └── lib/
     ├── monty.ts         # useMonty(): the page's Monty pool, created in the browser
     ├── backend.ts       # Backend: the session routes, putLive(), answerSteps(), readFile/writeFile/listFiles(), hostCall() for fetch and complete, the stream URL, reconcile() of a run the page did not see finish

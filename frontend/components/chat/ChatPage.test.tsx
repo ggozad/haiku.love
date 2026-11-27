@@ -716,9 +716,12 @@ describe("ChatPage", () => {
 				"kept",
 			),
 		);
+		fireEvent.input(screen.getByRole("textbox", { name: "" }), {
+			target: { value: "changed" },
+		});
 		fireEvent.click(screen.getByRole("button", { name: "Save" }));
 		await waitFor(() =>
-			expect(screen.getByTestId("files").textContent).toBe("notes.txt\nkept"),
+			expect(backend.files.get(`${session.id}/notes.txt`)).toBe("changed"),
 		);
 	});
 
