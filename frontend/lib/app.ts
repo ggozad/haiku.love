@@ -122,7 +122,7 @@ export function origin(url: string): string | undefined {
 }
 
 /** Origins that are not origins, file names that are not plain, files over the size limit, file components without the files grant, and charts whose data is not a binding or whose pie has several y keys. */
-function grantErrors(app: App): string[] {
+export function grantErrors(app: App): string[] {
 	const errors = (app.grants?.fetch ?? [])
 		.filter((url) => !ORIGIN.test(url) || origin(url) !== url)
 		.map(
@@ -222,18 +222,7 @@ export async function validationErrors(
 	const shape = shapeErrors(value);
 	if (shape.length > 0) return shape;
 	const app = value as App;
-	const errors = processor()
-		.processMessagesWithErrors(operations(app))
-		.map(({ error }) => `A2UI: ${error.message}`);
-	if (errors.length === 0) errors.push(...placementErrors(app.components));
-	const names = new Set(
-		app.components.map(actionName).filter((name) => name !== undefined),
-	);
-	for (const name of names) {
-		if (!Object.hasOwn(app.handlers, name)) {
-			errors.push(`action '${name}' has no handler`);
-		}
-	}
+	const errors = surfaceErrors(app);
 	const sources = [
 		...Object.entries(app.handlers).map((entry) => ["handler", ...entry]),
 		...Object.entries(app.hooks ?? {}).map((entry) => ["hook", ...entry]),
@@ -255,6 +244,23 @@ export async function validationErrors(
 	return [...errors, ...grantErrors(app)];
 }
 
+/** The surface's A2UI errors, components placed more than once, and actions with no handler: what needs no Monty to find. */
+export function surfaceErrors(app: App): string[] {
+	const errors = processor()
+		.processMessagesWithErrors(operations(app))
+		.map(({ error }) => `A2UI: ${error.message}`);
+	if (errors.length === 0) errors.push(...placementErrors(app.components));
+	const names = new Set(
+		app.components.map(actionName).filter((name) => name !== undefined),
+	);
+	for (const name of names) {
+		if (!Object.hasOwn(app.handlers, name)) {
+			errors.push(`action '${name}' has no handler`);
+		}
+	}
+	return errors;
+}
+
 /** Components referenced by more than one parent, which the renderer draws in each. */
 function placementErrors(components: Component[]): string[] {
 	const places = new Map<string, string[]>();
@@ -273,7 +279,7 @@ function placementErrors(components: Component[]): string[] {
 		});
 }
 
-function shapeErrors(app: unknown): string[] {
+export function shapeErrors(app: unknown): string[] {
 	if (!isObject(app)) return ["the app is not an object"];
 	const unknown = Object.keys(app).filter(
 		(key) =>

@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { type App, type State, validationErrors } from "@/lib/app";
 import type { Host } from "@/lib/host";
+import { ExportButton } from "./ExportButton";
 import type { Driver } from "./Preview";
 
 // The renderer's custom elements need a browser, so the server never loads them.
@@ -92,7 +93,7 @@ export function AppPane({
 }) {
 	const live = opening.opened?.live;
 	return (
-		<main>
+		<main className="space-y-3">
 			{opening.errors.length > 0 && (
 				<ul className="space-y-1 text-sm text-red-700">
 					{opening.errors.map((error) => (
@@ -100,6 +101,7 @@ export function AppPane({
 					))}
 				</ul>
 			)}
+			{opening.opened && <ExportButton app={opening.opened.app} />}
 			{opening.opened && (
 				<Preview
 					key={opening.opened.key}

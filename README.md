@@ -103,12 +103,13 @@ default) from the mounted `haiku.love.yaml`, and `.env` when it exists, for
 `LOGFIRE_TOKEN`. Sessions live on the `sessions` volume. Only the frontend
 publishes a port.
 
-`pnpm run build` also builds the player into `frontend/dist/player/`: a
-static page that runs the app in the `app.json` beside it, with no backend.
-It keeps the app's data and files in the browser's `localStorage`, under the
-page's path, and resumes from them on load. Reset clears them. `fetch` goes
+Export as a web page, above the app, saves `app.zip`, through the save dialog
+in Chrome and Edge: a static site that runs the app with no backend. `pnpm run build` builds its player into
+`frontend/dist/player/`, and the zip holds the player and the app as
+`app.json`. The page keeps the app's data and files in the browser's
+`localStorage`, under the page's path, and resumes from them on load. Reset clears them. `fetch` goes
 from the page to the granted origins, so the API must allow the page's origin
-(CORS), and a redirect fails. An app granted `complete` does not run there.
+(CORS), and a redirect fails. An app granted `complete` cannot be exported.
 Browsers do not load Monty's workers from `file://`, so the folder needs a
 static server, e.g. `python -m http.server`.
 
