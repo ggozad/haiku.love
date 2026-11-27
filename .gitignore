@@ -9,6 +9,7 @@ node_modules/
 evals/results/
 .DS_Store
 frontend/coverage/
+frontend/dist/
 frontend/next-env.d.ts
 frontend/*.tsbuildinfo
 .playwright-mcp/

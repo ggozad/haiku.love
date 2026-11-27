@@ -199,6 +199,33 @@ describe("Preview", () => {
 		expect(INCREMENT.data).toEqual({ count: 0, name: "" });
 	});
 
+	test("calls onReset at a reset, before the start hook runs", async () => {
+		const app: App = {
+			...INCREMENT,
+			grants: { files: true },
+			hooks: {
+				start:
+					"from pathlib import Path\ndef handle(state, event):\n    n = Path('/files/n')\n    return {**state, 'name': n.read_text() if n.exists() else 'none'}\n",
+			},
+		};
+		const host = new FixtureHost({ files: { n: "kept" } });
+		show(
+			<Preview
+				app={app}
+				pool={pool}
+				host={host}
+				onReset={() => {
+					delete host.files.n;
+				}}
+			/>,
+		);
+		await waitFor(() => expect(state().name).toBe("kept"));
+
+		fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+
+		await waitFor(() => expect(state().name).toBe("none"));
+	});
+
 	test("drops a result that arrives after a reset", async () => {
 		show(<Preview app={SLOW_INCREMENT} pool={pool} />);
 		const surface = screen.getByTestId("surface");

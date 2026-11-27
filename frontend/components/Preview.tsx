@@ -57,6 +57,8 @@ interface Props {
 	onChange?: (data: State) => void;
 	/** Each press of the user's, with its context, once its handler has run or failed. */
 	onPress?: (action: string, context: State) => void;
+	/** Called at each Reset, before the initial data comes back and the start hook runs. */
+	onReset?: () => void;
 	/** The preview's driver once it renders, and undefined once it goes. */
 	onDriver?: (driver: Driver | undefined) => void;
 	/** How long each host call may take, and a handler in all. */
@@ -71,6 +73,7 @@ export function Preview({
 	start,
 	onChange,
 	onPress,
+	onReset,
 	onDriver,
 	limits = HOST_LIMITS,
 }: Props) {
@@ -321,6 +324,7 @@ export function Preview({
 	}, [surface]);
 
 	function reset() {
+		onReset?.();
 		generation.current += 1;
 		stopping.current.abort();
 		stopping.current = new AbortController();

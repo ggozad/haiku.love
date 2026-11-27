@@ -23,6 +23,7 @@ cd frontend
 pnpm install                 # Install dependencies
 pnpm dev                     # Serve on http://localhost:3000
 pnpm test                    # Run tests, with the 100% coverage gate
+pnpm run build               # Next, and the player into dist/player/
 pnpm run check && pnpm run typecheck      # biome, tsc
 ```
 
@@ -59,8 +60,9 @@ frontend/                # Next.js; apps run in the browser
 │   ├── AppPane.tsx      # useOpening(): validationErrors() before opening, the latest open lands; AppPane: the errors or the Preview, its changes, presses and driver under the app's id
 │   ├── files.tsx        # FileUpload and FileDownload in React, reaching the preview through FilesContext
 │   ├── chart.tsx        # Chart in React on Recharts: chartValue(), the values drawn, a gap or a left-out slice for one that is missing
+│   ├── Player.tsx       # an exported app on its own: Preview on a LocalHost, its data kept in a Store under the page's path and resumed without the start hook, "Not saved: ..." when a write fails, Reset clearing data and files; browserStore()
 │   ├── rendered.ts      # RENDERED, the app's catalog with FileUpload, FileDownload and Chart in React
-│   └── Preview.tsx      # one app: A2uiSurface on RENDERED, uploads stored and downloads saved through its host, with Markdown from @a2ui/markdown-it, the start hook on a new app and at Reset (none when it resumes from live data), handlers through act() on its host as the grants allow, the user's presses and a Driver's steps one at a time, inert while one runs, the last failure, and Reset (disabled while a driver runs); Reset and unmount stop a handler or the hook mid-call
+│   └── Preview.tsx      # one app: A2uiSurface on RENDERED, uploads stored and downloads saved through its host, with Markdown from @a2ui/markdown-it, the start hook on a new app and at Reset (none when it resumes from live data), handlers through act() on its host as the grants allow, the user's presses and a Driver's steps one at a time, inert while one runs, the last failure, and Reset (disabled while a driver runs, calling onReset first); Reset and unmount stop a handler or the hook mid-call
 └── lib/
     ├── monty.ts         # useMonty(): the page's Monty pool, created in the browser
     ├── backend.ts       # Backend: the session routes, putLive(), answerSteps(), readFile/writeFile/listFiles(), hostCall() for fetch and complete, the stream URL, reconcile() of a run the page did not see finish
@@ -68,10 +70,11 @@ frontend/                # Next.js; apps run in the browser
     ├── chat.ts          # segments(), activitySummary(), runTurn() with its checkpoint undo and custom events, drafts and the pending run in sessionStorage
     ├── proxy.ts         # proxy(): forwards a request to the backend, streaming both bodies; backendUrl() from HAIKU_LOVE_BACKEND_URL; route.test.ts checks /api/backend/* takes every method Backend sends
     ├── utils.ts         # cn(), for the shadcn/ui parts
-    ├── host.ts          # Host: FixtureHost (as host.py) and SessionHost (the session's files, fetch and complete through the backend); granted(): the app's grants, refusals and starting files, arguments bound as Python binds them, and files(), one run's answers to the OS calls on /files, as Host.os, reading each file once
+    ├── host.ts          # Host: FixtureHost (as host.py), SessionHost (the session's files, fetch and complete through the backend) and LocalHost (files in a Store, fetch from the page with network.py's response checks and no redirects, no complete); storedObject(); granted(): the app's grants, refusals and starting files, arguments bound as Python binds them, and files(), one run's answers to the OS calls on /files, as Host.os, reading each file once
     ├── app.ts           # App, LIMITS, CATALOG as app.py's, fileName(), operations(), processor(); validationErrors(): the app's shape, A2UI errors, components placed more than once, actions with no handler, handlers and hooks that do not load, grants, files, file components and charts
     ├── runtime.ts       # act(): one handler on Monty's wasm build under LIMITS, driving its snapshots: each host call and each OS call on /files within its limit (HOST_LIMITS) and the handler's budget, a sleep answered within it, a stop signal; the new state or a HandlerFailed; start(), as runtime.py
     └── play.ts          # play(): from the start hook's state, Fill/Press/Upload steps through web_core, as interaction.py; drive() takes them on a rendered surface, the preview's included; failureText(); parity tests play tests/apps and every eval case on its reference app and fixture, checking files, prompts and refusals
+frontend/player/          # the player's Vite entry (vite.player.config.ts): loads ./app.json and mounts Player
 frontend/test/backend.ts # a stub backend for component tests: the session routes, files, fetch and complete in memory, scripted AG-UI runs
 tests/apps/              # hand-written apps with a script, a fixture and the expected state and files; frontend/lib/play.test.ts plays them
 ```

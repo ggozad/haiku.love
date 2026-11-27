@@ -125,6 +125,133 @@ export class SessionHost implements Host {
 	}
 }
 
+/** The part of the browser's Storage a LocalHost uses. */
+export type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+/** The most of a fetched body, in bytes, as network.py's MAX_BODY. */
+export const MAX_BODY = 1024 * 1024;
+// The content types read as text, as network.py's TEXT.
+const TEXT =
+	/text\/|application\/(json|xml|javascript|ecmascript)|application\/[a-z0-9.+-]*\+(json|xml)/i;
+
+/** The JSON object stored in `store` under `key`, or undefined when there is none or it is not one. Throws when the store refuses the read. */
+export function storedObject(
+	store: Store,
+	key: string,
+): Record<string, unknown> | undefined {
+	const text = store.getItem(key);
+	let stored: unknown;
+	try {
+		stored = JSON.parse(text ?? "null");
+	} catch {
+		return undefined;
+	}
+	const isObject =
+		typeof stored === "object" && stored !== null && !Array.isArray(stored);
+	return isObject ? (stored as Record<string, unknown>) : undefined;
+}
+
+/** The written files kept in `store` under `key`: none when they cannot be read or are not an object of strings. */
+function storedFiles(store: Store, key: string): Record<string, string> {
+	let files: Record<string, unknown>;
+	try {
+		files = storedObject(store, key) ?? {};
+	} catch {
+		return {};
+	}
+	return Object.values(files).every((text) => typeof text === "string")
+		? (files as Record<string, string>)
+		: {};
+}
+
+/** Host functions in the browser alone: the app's files in `store` under `key`, fetch from the page, and no model. */
+export class LocalHost implements Host {
+	constructor(
+		private readonly store: Store,
+		private readonly key: string,
+	) {}
+
+	async read_file(path: string) {
+		const files = storedFiles(this.store, this.key);
+		if (!Object.hasOwn(files, path)) {
+			throw new HostError("FileNotFoundError", path);
+		}
+		return files[path];
+	}
+
+	async write_file(path: string, content: string) {
+		const files = { ...storedFiles(this.store, this.key), [path]: content };
+		try {
+			this.store.setItem(this.key, JSON.stringify(files));
+		} catch (error) {
+			throw new HostError(
+				"OSError",
+				`${path} could not be stored: ${(error as Error).message}`,
+			);
+		}
+		return null;
+	}
+
+	async list() {
+		return storedFiles(this.store, this.key);
+	}
+
+	/** The body, failing as network.py's fetch_text fails, a connection that fails at any point a ConnectionError. */
+	async fetch(url: string) {
+		try {
+			return await this.body(url);
+		} catch (error) {
+			if (error instanceof HostError) throw error;
+			throw new HostError(
+				"ConnectionError",
+				`${url} could not be reached: ${(error as Error).message}`,
+			);
+		}
+	}
+
+	/** The body of `url`. A page cannot see where a redirect leads, so a redirect fails. */
+	private async body(url: string) {
+		const failed = (reason: string) =>
+			new HostError("ConnectionError", `${url}: ${reason}`);
+		const response = await fetch(url, { redirect: "error" });
+		if (!response.ok) {
+			throw failed(`${response.status} ${response.statusText}`);
+		}
+		const kind = response.headers.get("content-type") ?? "";
+		if (!TEXT.test(kind))
+			throw failed(`${kind || "no content type"} is not text`);
+		const chunks: Uint8Array[] = [];
+		let size = 0;
+		const reader = (response.body ?? new Blob().stream()).getReader();
+		for (
+			let read = await reader.read();
+			!read.done;
+			read = await reader.read()
+		) {
+			size += read.value.byteLength;
+			if (size > MAX_BODY) {
+				await reader.cancel();
+				throw failed(`the body is over ${MAX_BODY} bytes`);
+			}
+			chunks.push(read.value);
+		}
+		const body = await new Blob(chunks as BlobPart[]).arrayBuffer();
+		const charset = /charset="?([^";\s]+)/i.exec(kind)?.[1];
+		try {
+			return new TextDecoder(charset).decode(body);
+		} catch {
+			return new TextDecoder().decode(body);
+		}
+	}
+
+	async complete(_prompt: string): Promise<string> {
+		throw new HostError(
+			"RuntimeError",
+			"complete is not available in an exported app",
+		);
+	}
+}
+
 /** The call's result, or the error the backend named, else an OSError naming why the call failed. */
 async function failing<T>(call: () => Promise<T>): Promise<T> {
 	try {
