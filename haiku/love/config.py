@@ -61,5 +61,9 @@ def host_of(text: str) -> str:
     raise ValueError(f"'{text}' is not a host name or an address")
 
 
-def load_config(path: Path = Path("haiku.love.yaml")) -> Config:
+def load_config(path: Path | None = None) -> Config:
+    """The config at `path`, else haiku.love.local.yaml when it exists, else haiku.love.yaml."""
+    if path is None:
+        local = Path("haiku.love.local.yaml")
+        path = local if local.exists() else Path("haiku.love.yaml")
     return Config.model_validate(yaml.safe_load(path.read_text()))

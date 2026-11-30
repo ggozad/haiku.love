@@ -15,7 +15,7 @@ def test_load_config_reads_named_models(tmp_path: Path):
 models:
   qwen:
     model: Inferact/Qwen3.8-27B-NVFP4
-    base_url: http://gpu-box:11439/v1
+    base_url: http://models.example:8000/v1
     extra_body:
       chat_template_kwargs:
         reasoning_effort: low
@@ -32,7 +32,7 @@ models:
     assert config.models == {
         "qwen": ModelConfig(
             model="Inferact/Qwen3.8-27B-NVFP4",
-            base_url="http://gpu-box:11439/v1",
+            base_url="http://models.example:8000/v1",
             extra_body={"chat_template_kwargs": {"reasoning_effort": "low"}},
         ),
         "small": ModelConfig(
@@ -57,7 +57,7 @@ def test_load_config_rejects_unknown_fields(tmp_path: Path):
 models:
   qwen:
     model: Inferact/Qwen3.8-27B-NVFP4
-    base_url: http://gpu-box:11439/v1
+    base_url: http://models.example:8000/v1
     temprature: 0.2
 """
     )
@@ -107,13 +107,13 @@ def test_the_app_model_and_the_fetch_allowance_are_unset_by_default(tmp_path: Pa
 def test_the_app_model_and_the_fetch_allowance_load(tmp_path: Path):
     path = tmp_path / "haiku.love.yaml"
     path.write_text(
-        MODELS + "app_model: a\nfetch_allow: [ollama-box, 10.0.0.2, '[::1]']\n"
+        MODELS + "app_model: a\nfetch_allow: [inference, 10.0.0.2, '[::1]']\n"
     )
 
     config = load_config(path)
 
     assert config.app_model == "a"
-    assert config.fetch_allow == ["ollama-box", "10.0.0.2", "::1"]
+    assert config.fetch_allow == ["inference", "10.0.0.2", "::1"]
 
 
 def test_an_app_model_that_is_not_a_model_is_rejected(tmp_path: Path):
@@ -125,7 +125,7 @@ def test_an_app_model_that_is_not_a_model_is_rejected(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    "host", ["http://ollama-box", "Ollama-box", "a b", "", "work_shop"]
+    "host", ["http://inference", "Inference", "a b", "", "infer_ence"]
 )
 def test_a_fetch_allowance_that_is_not_a_host_is_rejected(tmp_path: Path, host: str):
     path = tmp_path / "haiku.love.yaml"
@@ -133,3 +133,18 @@ def test_a_fetch_allowance_that_is_not_a_host_is_rejected(tmp_path: Path, host: 
 
     with pytest.raises(ValidationError, match="is not a host name or an address"):
         load_config(path)
+
+
+def test_load_config_reads_the_local_file_when_there_is_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "haiku.love.yaml").write_text(
+        "models:\n  shipped:\n    model: m\n    base_url: http://a/v1\n"
+    )
+    assert list(load_config().models) == ["shipped"]
+
+    (tmp_path / "haiku.love.local.yaml").write_text(
+        "models:\n  mine:\n    model: m\n    base_url: http://b/v1\n"
+    )
+    assert list(load_config().models) == ["mine"]

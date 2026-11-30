@@ -10,12 +10,12 @@ surface in A2UI Express, with the data and handlers in tagged sections.
 
 | Run | Model | Where | Output | config_hash |
 |---|---|---|---|---|
-| `qwen.8ad054bd` | qwen3.8:latest (27.3B Q4_K_M) | ollama-box, Ollama | tool | `749ec41f9cfac5e9` |
-| `qwen-express.30aef9dd` | qwen3.8:latest (27.3B Q4_K_M) | ollama-box, Ollama | express | `a0812481784190df` |
-| `gemma.a3139131` | gemma4:e4b (7.5B Q4_K_M) | ollama-box, Ollama | native | `cc37839e7b05598f` |
-| `gemma-express.81b4ed87` | gemma4:e4b (7.5B Q4_K_M) | ollama-box, Ollama | express | `f7046742441827e7` |
-| `glimmer-native.cba483ac` | Inferact/Muse-Glimmer-30B-NVFP4-W4A4 | gpu-box :11450, vLLM | native | `c041943d158bffb1` |
-| `glimmer-express.7c17e7ca` | Inferact/Muse-Glimmer-30B-NVFP4-W4A4 | gpu-box :11450, vLLM | express | `e2ea472696ed5dc6` |
+| `qwen.8ad054bd` | qwen3.8:latest (27.3B Q4_K_M) | Ollama | tool | `749ec41f9cfac5e9` |
+| `qwen-express.30aef9dd` | qwen3.8:latest (27.3B Q4_K_M) | Ollama | express | `a0812481784190df` |
+| `gemma.a3139131` | gemma4:e4b (7.5B Q4_K_M) | Ollama | native | `cc37839e7b05598f` |
+| `gemma-express.81b4ed87` | gemma4:e4b (7.5B Q4_K_M) | Ollama | express | `f7046742441827e7` |
+| `glimmer-native.cba483ac` | Inferact/Muse-Glimmer-30B-NVFP4-W4A4 | vLLM | native | `c041943d158bffb1` |
+| `glimmer-express.7c17e7ca` | Inferact/Muse-Glimmer-30B-NVFP4-W4A4 | vLLM | express | `e2ea472696ed5dc6` |
 
 ## behaves, by tier
 

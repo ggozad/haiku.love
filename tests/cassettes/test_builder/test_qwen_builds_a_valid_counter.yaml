@@ -411,7 +411,7 @@ interactions:
       content-type:
       - application/json
       host:
-      - ollama-box:11434
+      - localhost:11434
       user-agent:
       - pydantic-ai/2.71.0
       x-stainless-arch:
@@ -433,7 +433,7 @@ interactions:
       x-stainless-runtime-version:
       - 3.13.7
     method: POST
-    uri: http://ollama-box:11434/v1/chat/completions
+    uri: http://localhost:11434/v1/chat/completions
   response:
     body:
       string: "{\"id\":\"chatcmpl-301\",\"object\":\"chat.completion\",\"created\":1795184334,\"model\":\"qwen3.8:latest\",\"system_fingerprint\":\"fp_ollama\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"\",\"reasoning\":\"The

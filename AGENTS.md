@@ -32,7 +32,7 @@ pnpm run check && pnpm run typecheck      # biome, tsc
 ```
 haiku/                   # NO __init__.py (implicit namespace package)
 └── love/
-    ├── config.py        # Config: named models from haiku.love.yaml, app_model (complete's model, the chat's when unset), fetch_allow (hosts fetched at addresses that are not public), unknown fields rejected; load_config()
+    ├── config.py        # Config: named models from haiku.love.yaml, app_model (complete's model, the chat's when unset), fetch_allow (hosts fetched at addresses that are not public), unknown fields rejected; load_config(), from haiku.love.local.yaml (gitignored) when it exists
     ├── app.py           # CATALOG: the basic catalog derived with FileUpload, FileDownload and Chart under a haiku.love id; App: data, one A2UI surface, a Monty handler per action, its Grants (files, fetch origins, complete), starting files and `start` hook; validation_errors(), A2UI errors one line per problem, components placed more than once (a Modal's trigger listed elsewhere too), origins and file names (tests/grants.yaml, shared with app.ts), file components without the files grant, charts (tests/charts.yaml, shared with app.ts); file_name(), an upload's stored name; origin(), beyond(); LIMITS
     ├── host.py          # Host: deterministic fetch/complete from a Fixture and the app's files in /files through Host.os, Monty's OS hook, as the App's grants allow: an ungranted name a NameError, a fetch outside the origins a PermissionError, a file call without the grant a PermissionError, each recorded in `refused`; starting files read when nothing was written and listed with the written ones; the prompts sent to complete
     ├── runtime.py       # act(): one handler in Monty, the host's functions and its OS hook, the new state or HandlerFailed; start(): the state the app starts with, its start hook run on the initial data
@@ -51,7 +51,7 @@ evals/
 ├── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
 └── RESULTS.md           # the current runs per model and route, and what they show
 Dockerfile               # the builder's image; compose.yaml runs it beside frontend/Dockerfile, sessions on a volume, HAIKU_LOVE_BACKEND_URL at runtime
-haiku.love.yaml          # the models: qwen, gemma on ollama-box's Ollama, glimmer on gpu-box :11450, each with -native / -express variants
+haiku.love.yaml          # the models: qwen and gemma on a local Ollama, with -native / -express variants
 frontend/                # Next.js; apps run in the browser
 ├── app/                 # routes, no logic; / is the chat, /api/backend/* forwards to the backend through lib/proxy.ts, POST /api/export answers lib/export.ts's zip
 ├── components/
@@ -78,59 +78,16 @@ frontend/                # Next.js; apps run in the browser
     └── play.ts          # play(): from the start hook's state, Fill/Press/Upload steps through web_core, as interaction.py; drive() takes them on a rendered surface, the preview's included; failureText(); parity tests play tests/apps and every eval case on its reference app and fixture, checking files, prompts and refusals
 frontend/player/          # the player's Vite entry (vite.player.config.ts): loads ./app.json and mounts Player
 frontend/test/backend.ts # a stub backend for component tests: the session routes, files, fetch and complete in memory, scripted AG-UI runs
+docs/app-contract.md     # the app contract every target implements
 tests/apps/              # hand-written apps with a script, a fixture and the expected state and files; frontend/lib/play.test.ts plays them
 ```
 
 ## The app contract
 
-- A handler is Monty source defining `handle(state, event)`. `state` is the
-  data model, `event` the action's resolved context. Its return value is the
-  new state and must be a JSON object.
-- Host functions are plain calls, never awaited. An app declares its grants,
-  `{"files": bool, "fetch": [origin, ...], "complete": bool}`, and a function
-  it is not granted is not defined. An origin is `scheme://host[:port]` as a
-  browser writes it. Starting files are read where nothing was written.
-- An app granted `files` has one flat directory, `/files`. `/files/<name>` is
-  the app's file `<name>`, a name matching `FILE_NAME`. Starting files are
-  there until a write replaces them. Monty turns file access, `open()`
-  included, into eight OS calls, and a target answers exactly these:
-  - `Path.read_text(p)`: the text. A missing file raises `FileNotFoundError`.
-  - `Path.write_text(p, s)`: replaces or creates the file.
-  - `Path.append_text(p, s)`: appends, creating a missing file.
-  - Both writes return the count of characters written, Python's `len(s)`.
-  - `Path.iterdir("/files")`: `/files/<name>` for each file, starting files
-    included, sorted. On a file it raises `NotADirectoryError`.
-  - `Path.exists(p)` and `Path.is_file(p)`: whether the file exists.
-    `Path.is_dir(p)` is false for a file. `/files` exists and is a
-    directory, not a file.
-  - `open(p, mode)` with mode `r`, `w` or `a`, which Monty passes in
-    canonical form: `r` raises `FileNotFoundError` for a missing file, `w`
-    creates or empties the file, `a` creates a missing one, empty. It
-    returns a `MontyFileHandle(p, mode)`. Monty then reads through
-    `Path.read_text` and writes each `write()` through `Path.append_text`.
-    Any other mode raises `PermissionError`.
-- Every other OS call raises `PermissionError`, and so does a path that is
-  not an app file. Without the `files` grant every file call raises
-  `PermissionError`. Both refusals are recorded, as `files: not granted` and
-  `files: <path> is not an app file`.
-- In the browser, `act()` drives Monty's snapshots and awaits each host call:
-  files 5 s (each file call too), fetch 10 s, complete 60 s, 90 s for the handler in all. A timeout
-  raises `TimeoutError` in the handler.
-- `hooks.start`, when the app has it, is a handler run on the initial data
-  with an empty event each time the app starts from it. Its result is the
-  starting state, and its failure is reported as `hooks.start`'s.
-- Each handler runs in its own Monty checkout under `LIMITS` (time, memory).
-- A button's `action.event.name` names its handler. A Button whose `checks`
-  fail is disabled: `play()` refuses to press it.
-- A FileUpload, in an app granted files, stores the user's UTF-8 text file
-  (at most 64 KiB) under `file_name()` of its name, replacing a file of that
-  name, writes the name to its `value` path and sends its action. A
-  FileDownload saves the file named by `file`.
-- A Chart draws the list of objects its `data` binds, one point each:
-  `kind` is `line`, `bar`, `area`, `scatter` or `pie`, `x` names each point's
-  x value or a pie slice's label, and `y` the values drawn, one series each
-  (a pie takes one). A value is a number or a string that parses as one, and
-  anything else is missing.
+[docs/app-contract.md](docs/app-contract.md) defines an app and what a target
+answers: handlers, grants and host functions, the eight OS calls on `/files`,
+the components beyond the basic catalog, validation and conformance. A change
+to the runtime, the host or a component changes that page too.
 
 ## Stack
 
@@ -150,7 +107,7 @@ tests/apps/              # hand-written apps with a script, a fixture and the ex
   with `pydantic-monty`.
 - **Models:** open-weight models behind an OpenAI-compatible API (vLLM,
   Ollama), from `gemma4:e4b` up to 120B. Qwen3.8-27B is the main target,
-  `gemma4:e4b` the small one, both on ollama-box's Ollama. Nothing
+  `gemma4:e4b` the small one, both on Ollama. Nothing
   may assume a frontier model. An app that uses a model reaches it through a
   configurable OpenAI-compatible endpoint.
 - **Frontend:** Next.js, Tailwind, shadcn/ui, `@ag-ui/client`, biome, vitest.
@@ -207,7 +164,7 @@ Before proposing a commit, read the added comment lines on their own:
 
 - Run `ruff check` and `ty check` after Python changes
 - Run `biome check` in `frontend/` after frontend changes
-- Update README.md and docs when changing functionality
+- Update README.md and docs/app-contract.md when changing functionality
 
 ## Common Gotchas
 
@@ -241,9 +198,8 @@ Each entry is the trap and what to do.
   Gemma writes the key as `'@path'` in its native call format, the parse
   fails (`gemma4 tool call parsing failed` in Ollama's server log) and the
   reply arrives empty. Gemma models run with `output: native`.
-- **`ollama-box` (tailnet) serves Ollama** at `http://ollama-box:11434/v1`. Its
-  `gemma4:e4b` is GGUF Q4_K_M; the laptop's `gemma4:e4b-mlx` is a different
-  quantization, so runs on the two do not pair.
+- **Ollama's `gemma4:e4b` is GGUF Q4_K_M.** `gemma4:e4b-mlx` is a
+  different quantization, so runs on the two do not pair.
 - **Monty has no `io` module.** A handler parses CSV with
   `csv.DictReader(text.splitlines())`. `open()` reaches the host as `open` and then `Path.read_text` or one
   `Path.append_text` per `write()`, never as a file descriptor.
@@ -290,11 +246,9 @@ uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baselin
 
 - Ask Yiorgis before a full run. Samples need no asking while the eval is
   still changing.
-- Qwen and gemma run on ollama-box's Ollama, Glimmer on gpu-box :11450. While the eval is still changing, a run is
-  a sample: `--cases` names the cases, in file order (unknown or repeated ids
-  are refused before anything starts). Before any run on gpu-box, tell the
-  `evaluations` Claude session the endpoint, concurrency and expected
-  length.
+- While the eval is still changing, a run is a sample: `--cases` names the
+  cases, in file order (unknown or repeated ids are refused before anything
+  starts).
 - A run checks that the endpoint serves the configured model and refuses to
   start without a Logfire token (`LOGFIRE_TOKEN`, or `.logfire/` from
   `logfire projects use`). `--no-telemetry` leaves Logfire unconfigured. `.env` is loaded.

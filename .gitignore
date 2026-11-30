@@ -14,3 +14,5 @@ frontend/next-env.d.ts
 frontend/*.tsbuildinfo
 .playwright-mcp/
 sessions.db
+haiku.love.local.yaml
+compose.override.yaml
