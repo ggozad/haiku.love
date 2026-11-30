@@ -13,8 +13,10 @@ import type { Monty } from "@pydantic/monty/wasm";
 import {
 	type App,
 	actionName,
+	clicked,
 	fileName,
 	MAX_FILE_BYTES,
+	markers,
 	message,
 	operations,
 	processor,
@@ -59,7 +61,12 @@ export interface Upload {
 	content: string;
 }
 
-export type Step = Fill | Press | Upload;
+/** Click the Map whose value binds the data path `pick`: on the map at `lat` and `lng`, or on the marker of the place at `index` in its list. */
+export type Pick =
+	| { pick: string; lat: number; lng: number; index?: undefined }
+	| { pick: string; index: number; lat?: undefined; lng?: undefined };
+
+export type Step = Fill | Press | Upload | Pick;
 
 export interface NotReachable {
 	kind: "unreachable";
@@ -190,6 +197,7 @@ export async function drive(
 			return undefined;
 		}
 		if ("upload" in step) return upload(index, step, placed);
+		if ("pick" in step) return pick(index, step, placed);
 		const senders = placed.filter(
 			({ node, ancestors }) =>
 				node.type === "Button" &&
@@ -250,6 +258,42 @@ export async function drive(
 		return send(found.node, index, names.get(found.node.componentId) as string);
 	}
 
+	async function pick(
+		index: number,
+		step: Pick,
+		placed: Placed[],
+	): Promise<Failure | undefined> {
+		if (!isPick(step)) {
+			return {
+				kind: "rejected",
+				step: index,
+				message: "a pick gives lat and lng in range, or an index of at least 0",
+			};
+		}
+		const found = placed.find(
+			({ node }) => node.type === "Map" && boundTo(node, step.pick),
+		);
+		if (found === undefined) {
+			return unreachable(index, `no Map is bound to '${step.pick}'`);
+		}
+		let at: Record<string, number>;
+		if (step.index === undefined) {
+			at = clicked(step.lat, step.lng);
+		} else {
+			const data = prop(found.node, "data") as ResolvedBinding<unknown>;
+			const marker = markers(data.value).find((m) => m.index === step.index);
+			if (marker === undefined) {
+				return unreachable(
+					index,
+					`the Map bound to '${step.pick}' has no marker at index ${step.index}`,
+				);
+			}
+			at = { lat: marker.lat, lng: marker.lng, index: step.index };
+		}
+		(prop(found.node, "value") as { set: (value: unknown) => void }).set(at);
+		return send(found.node, index, names.get(found.node.componentId) as string);
+	}
+
 	async function send(
 		sender: ComponentNode,
 		index: number,
@@ -286,6 +330,19 @@ export function failureText(failure: Failure): string {
 	return failure instanceof HandlerFailed
 		? `handler '${failure.handler}': ${failure.message}`
 		: failure.message;
+}
+
+/** Whether a pick is one Python's Pick model takes: lat and lng in range, or an index of at least 0. */
+function isPick({ lat, lng, index }: Pick): boolean {
+	const within = (value: unknown, limit: number) =>
+		typeof value === "number" && Math.abs(value) <= limit;
+	if (index === undefined) return within(lat, 90) && within(lng, 180);
+	return (
+		lat === undefined &&
+		lng === undefined &&
+		Number.isInteger(index) &&
+		index >= 0
+	);
 }
 
 function unreachable(step: number, message: string): NotReachable {

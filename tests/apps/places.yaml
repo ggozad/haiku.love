@@ -1,0 +1,35 @@
+app:
+  data:
+    places:
+      - {lat: 37.97, lng: 23.72, label: Acropolis}
+      - {lat: "nowhere", lng: 0, label: Lost}
+      - {lat: "38.25", lng: "21.73", label: Patras}
+    picked: null
+    count: 3
+  components:
+    - {id: root, component: Column, children: [map]}
+    - id: map
+      component: Map
+      data: {"@path": /places}
+      value: {"@path": /picked}
+      action: {event: {name: pick, context: {at: {"@path": /picked}}}}
+  handlers:
+    pick: |
+      def handle(state, event):
+          at = event["at"]
+          places = list(state["places"])
+          if "index" in at:
+              places.pop(at["index"])
+          else:
+              places.append({"lat": at["lat"], "lng": at["lng"]})
+          return {**state, "places": places, "count": len(places)}
+script:
+  - {pick: /picked, lat: 40.6401234567, lng: 22.9444}
+  - {pick: /picked, index: 2}
+state:
+  places:
+    - {lat: 37.97, lng: 23.72, label: Acropolis}
+    - {lat: "nowhere", lng: 0, label: Lost}
+    - {lat: 40.640123, lng: 22.9444}
+  picked: {lat: 38.25, lng: 21.73, index: 2}
+  count: 3

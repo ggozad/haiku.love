@@ -212,6 +212,22 @@ def test_a_reply_round_trips_through_to_reply():
     assert parse_express(to_reply(TODO)) == App.model_validate(TODO)
 
 
+def test_a_map_round_trips_with_and_without_its_click():
+    places = yaml.safe_load(
+        (Path(__file__).parent / "apps" / "places.yaml").read_text()
+    )["app"]
+    shown = {
+        **places,
+        "components": [
+            {"id": "root", "component": "Column", "children": ["map"]},
+            {"id": "map", "component": "Map", "data": {"@path": "/places"}},
+        ],
+    }
+
+    for app in (places, shown):
+        assert parse_express(to_reply(app)) == App.model_validate(app)
+
+
 async def test_the_express_checkbox_check_disables_until_ticked(pool: AsyncMonty):
     surface = (
         "root = Column([terms, submit])\n"

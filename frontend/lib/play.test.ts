@@ -216,6 +216,119 @@ describe("play's uploads", () => {
 	});
 });
 
+describe("play's picks", () => {
+	const PLACES = shared("places");
+
+	test("writes the rounded place on the map and runs the action once", async () => {
+		const { played } = await playFixed(PLACES.app, [
+			{ pick: "/picked", lat: -0.0000001, lng: 1.23456789 },
+		]);
+
+		expect(played.failure).toBeUndefined();
+		expect(played.state.picked).toEqual({ lat: 0, lng: 1.234568 });
+		expect((played.state.places as unknown[]).at(-1)).toEqual({
+			lat: 0,
+			lng: 1.234568,
+		});
+		expect(played.state.count).toBe(4);
+	});
+
+	test("writes a marker's place and its index in the list", async () => {
+		const { played } = await playFixed(PLACES.app, [
+			{ pick: "/picked", index: 2 },
+		]);
+
+		expect(played.failure).toBeUndefined();
+		expect(played.state.picked).toEqual({ lat: 38.25, lng: 21.73, index: 2 });
+		expect(
+			(played.state.places as { label: string }[]).map(({ label }) => label),
+		).toEqual(["Acropolis", "Lost"]);
+	});
+
+	test.each([1, 3])("finds no marker at index %i", async (index) => {
+		const { played } = await playFixed(PLACES.app, [
+			{ pick: "/picked", index },
+		]);
+
+		expect(played.failure).toEqual({
+			kind: "unreachable",
+			step: 0,
+			message: `the Map bound to '/picked' has no marker at index ${index}`,
+		});
+	});
+
+	test.each([
+		{ pick: "/picked", lat: 91, lng: 0 },
+		{ pick: "/picked", lat: 0, lng: -180.5 },
+		{ pick: "/picked", lat: Number.NaN, lng: 0 },
+		{ pick: "/picked", lat: 1 },
+		{ pick: "/picked", lat: 1, lng: 2, index: 0 },
+		{ pick: "/picked" },
+		{ pick: "/picked", index: -1 },
+		{ pick: "/picked", index: 1.5 },
+	])("refuses the pick %j and runs no handler", async (step) => {
+		const { played } = await playFixed(PLACES.app, [step as Step]);
+
+		expect(played.failure).toEqual({
+			kind: "rejected",
+			step: 0,
+			message: "a pick gives lat and lng in range, or an index of at least 0",
+		});
+		expect(played.state.count).toBe(3);
+	});
+
+	test("finds no map bound elsewhere", async () => {
+		const { played } = await playFixed(PLACES.app, [
+			{ pick: "/other", lat: 1, lng: 2 },
+		]);
+
+		expect(played.failure).toEqual({
+			kind: "unreachable",
+			step: 0,
+			message: "no Map is bound to '/other'",
+		});
+	});
+
+	test("reaches a map bound relative to a list item", async () => {
+		const app: App = {
+			data: {
+				trips: [
+					{ places: [], picked: null },
+					{ places: [{ lat: 1, lng: 2 }], picked: null },
+				],
+			},
+			components: [
+				{
+					id: "root",
+					component: "List",
+					children: { path: "/trips", componentId: "map" },
+				},
+				{
+					id: "map",
+					component: "Map",
+					data: { "@path": "places" },
+					value: { "@path": "picked" },
+					action: {
+						event: { name: "pick", context: { at: { "@path": "picked" } } },
+					},
+				},
+			],
+			handlers: {
+				pick: "def handle(state, event):\n    return {**state, 'last': event['at']}\n",
+			},
+		};
+
+		const { played } = await playFixed(app, [
+			{ pick: "/trips/1/picked", index: 0 },
+		]);
+
+		expect(played.failure).toBeUndefined();
+		const at = { lat: 1, lng: 2, index: 0 };
+		expect((played.state.trips as { picked: unknown }[])[1].picked).toEqual(at);
+		expect(played.state.last).toEqual(at);
+	});
+});
+
 describe("play", () => {
 	test("starts from the state the start hook gives", async () => {
 		const { app } = shared("log");

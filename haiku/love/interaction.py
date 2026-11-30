@@ -4,7 +4,7 @@ from typing import Any
 
 from a2ui.core.exceptions import A2uiError
 from a2ui.core.resolution import ComponentNode, NodeResolver, is_writable
-from pydantic import BaseModel, ConfigDict, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 from pydantic_monty import AsyncMonty
 
 from haiku.love.app import (
@@ -13,7 +13,9 @@ from haiku.love.app import (
     SURFACE_ID,
     App,
     action_names,
+    clicked,
     file_name,
+    markers,
     message,
     operations,
     processor,
@@ -59,7 +61,26 @@ class Upload(BaseModel):
     content: str
 
 
-Step = Fill | Press | Upload
+class Pick(BaseModel):
+    """Click the Map whose value binds the data path `pick`: on the map at `lat` and `lng`, or on the marker of the place at `index` in its list."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    pick: str
+    lat: float | None = Field(None, ge=-90, le=90, allow_inf_nan=False)
+    lng: float | None = Field(None, ge=-180, le=180, allow_inf_nan=False)
+    index: int | None = Field(None, ge=0)
+
+    @model_validator(mode="after")
+    def one_place(self) -> "Pick":
+        on_the_map = self.lat is not None and self.lng is not None
+        coordinates = self.lat is not None or self.lng is not None
+        if on_the_map == (self.index is not None) or coordinates != on_the_map:
+            raise ValueError("a pick gives lat and lng, or index")
+        return self
+
+
+Step = Fill | Press | Upload | Pick
 Script = TypeAdapter(list[Step])
 
 
@@ -126,6 +147,8 @@ async def play(
             return None
         if isinstance(step, Upload):
             return await upload(index, step, nodes)
+        if isinstance(step, Pick):
+            return await pick(index, step, nodes)
         senders = [
             n
             for n in nodes
@@ -176,6 +199,28 @@ async def play(
         host.files[name] = step.content
         uploads[0].props["value"].set(name)
         return await send(index, uploads[0], names[uploads[0].component_id])
+
+    async def pick(
+        index: int, step: Pick, nodes: list[ComponentNode]
+    ) -> Failure | None:
+        maps = [n for n in nodes if n.type == "Map" and bound_to(n, step.pick)]
+        if not maps:
+            return NotReachable(step=index, message=f"no Map is bound to '{step.pick}'")
+        if step.index is None:
+            lat, lng = clicked(step.lat or 0.0, step.lng or 0.0)
+            at: dict[str, Any] = {"lat": lat, "lng": lng}
+        else:
+            found = [
+                m for m in markers(maps[0].props["data"].value) if m.index == step.index
+            ]
+            if not found:
+                return NotReachable(
+                    step=index,
+                    message=f"the Map bound to '{step.pick}' has no marker at index {step.index}",
+                )
+            at = {"lat": found[0].lat, "lng": found[0].lng, "index": step.index}
+        maps[0].props["value"].set(at)
+        return await send(index, maps[0], names[maps[0].component_id])
 
     async def send(index: int, sender: ComponentNode, name: str) -> Failure | None:
         sent.clear()

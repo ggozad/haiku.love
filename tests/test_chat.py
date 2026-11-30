@@ -797,3 +797,8 @@ def test_the_instructions_state_what_an_app_can_reach() -> None:
 
 def test_use_app_can_upload() -> None:
     assert '{"upload": "/file"' in (use_app.__doc__ or "")
+
+
+def test_use_app_can_pick_on_a_map_and_on_a_marker() -> None:
+    assert '{"pick": "/picked", "lat": 37.97, "lng": 23.72}' in (use_app.__doc__ or "")
+    assert '{"pick": "/picked", "index": 0}' in (use_app.__doc__ or "")

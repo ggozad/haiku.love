@@ -288,7 +288,7 @@ async def use_app(ctx: RunContext[ChatDeps], steps: list[Step]) -> str:
     """Do steps in the app on the user's screen, as the user would, and see the data after each. The user sees them, and their data changes.
 
     Args:
-        steps: In order. A fill types a value into the input bound to a data path, e.g. {"fill": "/draft", "value": "milk"}. A press presses the button that sends an action, e.g. {"press": "add"}; "item" picks the n-th such button, from 0, or from the end when negative. An upload stores a text file through the FileUpload bound to a data path and runs its action, e.g. {"upload": "/file", "name": "notes.txt", "content": "..."}.
+        steps: In order. A fill types a value into the input bound to a data path, e.g. {"fill": "/draft", "value": "milk"}. A press presses the button that sends an action, e.g. {"press": "add"}; "item" picks the n-th such button, from 0, or from the end when negative. An upload stores a text file through the FileUpload bound to a data path and runs its action, e.g. {"upload": "/file", "name": "notes.txt", "content": "..."}. A pick clicks the Map whose value is bound to a data path and runs its action: on the map at a place, e.g. {"pick": "/picked", "lat": 37.97, "lng": 23.72}, or on the marker of the place at an index in its list, e.g. {"pick": "/picked", "index": 0}.
     """
     app = ctx.deps.state.get("app")
     if app is None:

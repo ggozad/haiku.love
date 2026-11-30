@@ -1,8 +1,10 @@
 import ast
 import ipaddress
+import math
 import re
 from collections.abc import Iterator
-from typing import Annotated, Any, Literal
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Annotated, Any, Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from a2ui.core.basic_catalog import BasicCatalog
@@ -67,6 +69,23 @@ class ChartComponent(ComponentCommon):
     )
 
 
+class MapComponent(ComponentCommon):
+    component: Literal["Map"] = "Map"
+    model_config = ConfigDict(extra="forbid")
+    data: DynamicValue = Field(
+        ...,
+        description="The binding of the path of a list of places, objects with lat and lng and an optional label, one marker each. A handler that appends to the list adds a marker.",
+    )
+    value: DynamicValue | None = Field(
+        None,
+        description="The binding of the path a click writes: {lat, lng} for a click on the map, and {lat, lng, index} for a click on a marker, index its place's position in the list. Given with action.",
+    )
+    action: Action | None = Field(
+        None,
+        description="The action sent after a click writes value. Given with value.",
+    )
+
+
 BASIC = BasicCatalog(PROTOCOL_VERSION)
 
 
@@ -75,7 +94,7 @@ def catalog_guidelines(instructions: str) -> str:
     return instructions.split("## Examples")[0].rstrip()
 
 
-# The basic catalog with the file components, for an app granted files, and the Chart.
+# The basic catalog with the file components, for an app granted files, the Chart and the Map.
 CATALOG = BASIC.derive(
     catalog_id="https://haiku.love/catalogs/app/v1/catalog.json",
     components=[
@@ -83,6 +102,7 @@ CATALOG = BASIC.derive(
         ModelComponentApi(FileUploadComponent),
         ModelComponentApi(FileDownloadComponent),
         ModelComponentApi(ChartComponent),
+        ModelComponentApi(MapComponent),
     ],
     instructions=catalog_guidelines(BASIC.instructions or ""),
 )
@@ -98,6 +118,8 @@ NUMERIC_LABEL = re.compile(r"[0-9]+|0x[0-9a-f]*")
 FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 NOT_IN_A_NAME = re.compile(r"[^A-Za-z0-9._-]")
 NOT_A_START = re.compile(r"^[^A-Za-z0-9]+")
+# ASCII only: Python's \d and \s match more than JavaScript's.
+COORDINATE = re.compile(r" *[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)? *")
 MAX_FILE_BYTES = 64 * 1024
 
 
@@ -187,7 +209,7 @@ def is_binding(value: Any) -> bool:
 
 
 def grant_errors(app: App) -> list[str]:
-    """Origins that are not origins, file names that are not plain, files over the size limit, file components without the files grant, and charts whose data is not a binding or whose pie has several y keys."""
+    """Origins that are not origins, file names that are not plain, files over the size limit, file components without the files grant, charts whose data is not a binding or whose pie has several y keys, and maps whose data, value or action is not as the Map takes them."""
     errors = [
         f"grants: '{url}' is not an origin, scheme://host[:port] with http or https and nothing after"
         for url in app.grants.fetch
@@ -223,6 +245,9 @@ def grant_errors(app: App) -> list[str]:
         and isinstance(c.get("y"), list)
         and len(c["y"]) > 1
     ]
+    for c in app.components:
+        if c.get("component") == "Map":
+            errors += map_errors(c)
     if not app.grants.files:
         errors += [
             f"component '{c['id']}': a {c['component']} needs the files grant"
@@ -230,6 +255,62 @@ def grant_errors(app: App) -> list[str]:
             if c.get("component") in FILE_COMPONENTS
         ]
     return errors
+
+
+def map_errors(component: dict[str, Any]) -> list[str]:
+    errors = []
+    if not is_binding(component.get("data")):
+        errors.append("a Map's data binds the path of its list of places")
+    if ("value" in component) != ("action" in component):
+        errors.append("a Map's value and action come together")
+    elif "value" in component:
+        if not is_binding(component["value"]):
+            errors.append("a Map's value binds the path its place is written to")
+        if not list(action_names([component])):
+            errors.append("a Map's action sends an event to a handler")
+    return [f"component '{component['id']}': {error}" for error in errors]
+
+
+class Marker(NamedTuple):
+    index: int
+    lat: float
+    lng: float
+
+
+def coordinate(value: Any) -> float | None:
+    """A finite number, or a string of a plain decimal as that number, else None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str) and COORDINATE.fullmatch(value):
+        value = float(value)
+    if not isinstance(value, int | float):
+        return None
+    try:
+        return value if math.isfinite(value) else None
+    except OverflowError:
+        return None
+
+
+def markers(places: Any) -> list[Marker]:
+    """The items of a Map's list with coordinates in range, each with its index in the list."""
+    found = []
+    for index, place in enumerate(places if isinstance(places, list) else []):
+        if not isinstance(place, dict):
+            continue
+        lat, lng = coordinate(place.get("lat")), coordinate(place.get("lng"))
+        if lat is not None and lng is not None and -90 <= lat <= 90:
+            if -180 <= lng <= 180:
+                found.append(Marker(index, lat, lng))
+    return found
+
+
+def clicked(lat: float, lng: float) -> tuple[float, float]:
+    """A click's coordinates as written: 6 decimals, a tie away from zero, -0 as 0."""
+
+    def rounded(value: float) -> float:
+        return float(Decimal(value).quantize(Decimal("1e-6"), ROUND_HALF_UP)) + 0.0
+
+    return rounded(lat), rounded(lng)
 
 
 def message(kind: str, **body: Any) -> dict[str, Any]:

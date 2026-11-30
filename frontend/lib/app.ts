@@ -74,7 +74,19 @@ export const ChartApi = {
 		.strict(),
 };
 
-/** The basic catalog with the file components and the Chart, as `CATALOG` in app.py. */
+/** A map of the places in the list bound to `data`: a click writes {lat, lng}, or {lat, lng, index} on a marker, to `value`'s path and sends `action`. */
+export const MapApi = {
+	name: "Map",
+	schema: z
+		.object({
+			data: DynamicValueSchema,
+			value: DynamicValueSchema.optional(),
+			action: ActionSchema.optional(),
+		})
+		.strict(),
+};
+
+/** The basic catalog with the file components, the Chart and the Map, as `CATALOG` in app.py. */
 export const CATALOG = basicCatalog.derive({
 	catalogId: CATALOG_ID,
 	components: [
@@ -82,6 +94,7 @@ export const CATALOG = basicCatalog.derive({
 		FileUploadApi,
 		FileDownloadApi,
 		ChartApi,
+		MapApi,
 	] as never,
 });
 const FILE_COMPONENTS = new Set([FileUploadApi.name, FileDownloadApi.name]);
@@ -121,7 +134,7 @@ export function origin(url: string): string | undefined {
 	return parsed.origin;
 }
 
-/** Origins that are not origins, file names that are not plain, files over the size limit, file components without the files grant, and charts whose data is not a binding or whose pie has several y keys. */
+/** Origins that are not origins, file names that are not plain, files over the size limit, file components without the files grant, charts whose data is not a binding or whose pie has several y keys, and maps whose data, value or action is not as the Map takes them. */
 export function grantErrors(app: App): string[] {
 	const errors = (app.grants?.fetch ?? [])
 		.filter((url) => !ORIGIN.test(url) || origin(url) !== url)
@@ -163,6 +176,9 @@ export function grantErrors(app: App): string[] {
 			errors.push(`component '${chart.id}': a pie Chart takes one y key`);
 		}
 	}
+	for (const map of app.components) {
+		if (map.component === MapApi.name) errors.push(...mapErrors(map));
+	}
 	if (!app.grants?.files) {
 		for (const { id, component } of app.components) {
 			if (FILE_COMPONENTS.has(component as string)) {
@@ -171,6 +187,75 @@ export function grantErrors(app: App): string[] {
 		}
 	}
 	return errors;
+}
+
+function mapErrors(map: Component): string[] {
+	const errors: string[] = [];
+	if (!isBinding(map.data)) {
+		errors.push("a Map's data binds the path of its list of places");
+	}
+	if (Object.hasOwn(map, "value") !== Object.hasOwn(map, "action")) {
+		errors.push("a Map's value and action come together");
+	} else if (Object.hasOwn(map, "value")) {
+		if (!isBinding(map.value)) {
+			errors.push("a Map's value binds the path its place is written to");
+		}
+		if (actionName(map) === undefined) {
+			errors.push("a Map's action sends an event to a handler");
+		}
+	}
+	return errors.map((error) => `component '${map.id}': ${error}`);
+}
+
+/** A place in a Map's list with coordinates in range, and its index in the list. */
+export interface Marker {
+	index: number;
+	lat: number;
+	lng: number;
+	label?: string;
+}
+
+// ASCII only, as in app.py.
+const COORDINATE = /^ *[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)? *$/;
+
+/** A finite number, or a string of a plain decimal as that number, else null. */
+export function coordinate(value: unknown): number | null {
+	const number =
+		typeof value === "string" && COORDINATE.test(value) ? Number(value) : value;
+	return typeof number === "number" && Number.isFinite(number) ? number : null;
+}
+
+/** The items of a Map's list with coordinates in range, each with its index in the list and its label as text. */
+export function markers(places: unknown): Marker[] {
+	if (!Array.isArray(places)) return [];
+	return places.flatMap((place, index) => {
+		if (!isObject(place)) return [];
+		const lat = coordinate(place.lat);
+		const lng = coordinate(place.lng);
+		if (
+			lat === null ||
+			lng === null ||
+			Math.abs(lat) > 90 ||
+			Math.abs(lng) > 180
+		) {
+			return [];
+		}
+		const { label } = place;
+		const text =
+			typeof label === "string" || typeof label === "number"
+				? String(label)
+				: undefined;
+		return [{ index, lat, lng, label: text }];
+	});
+}
+
+/** A click's coordinates as written: 6 decimals, a tie away from zero, -0 as 0. */
+export function clicked(
+	lat: number,
+	lng: number,
+): { lat: number; lng: number } {
+	const rounded = (value: number) => Number(value.toFixed(6)) || 0;
+	return { lat: rounded(lat), lng: rounded(lng) };
 }
 
 function isBinding(value: unknown): boolean {

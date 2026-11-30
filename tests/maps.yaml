@@ -1,0 +1,92 @@
+# Maps an App takes, maps it refuses with the error our validation gives or
+# with any error A2UI's schema gives, the markers a bound list gives, the
+# coordinates a marker takes, and the rounding of a click. tests/test_app.py
+# and frontend/lib/app.test.ts both check every entry. A map is its props.
+valid:
+  - {data: {"@path": /places}}
+  - {data: {"@path": /places}, value: {"@path": /picked}, action: {event: {name: pick}}}
+  - data: {"@path": /places}
+    value: {"@path": /picked}
+    action: {event: {name: pick, context: {at: {"@path": /picked}}}}
+refused:
+  - props: {data: [{lat: 1, lng: 2}]}
+    error: a Map's data binds the path of its list of places
+  - props: {data: "/places"}
+    error: a Map's data binds the path of its list of places
+  - props: {data: {"@path": /places}, value: {"@path": /picked}}
+    error: a Map's value and action come together
+  - props: {data: {"@path": /places}, action: {event: {name: pick}}}
+    error: a Map's value and action come together
+  - props: {data: {"@path": /places}, value: "/picked", action: {event: {name: pick}}}
+    error: a Map's value binds the path its place is written to
+  - props:
+      data: {"@path": /places}
+      value: {"@path": /picked}
+      action: {functionCall: {call: formatString, args: {value: x}}}
+    error: a Map's action sends an event to a handler
+schema:
+  - {}
+  - {data: {"@path": /places}, zoom: 3}
+  - {data: {"@path": /places}, value: {"@path": /picked}, action: pick}
+# Each item of a bound list and the marker it gives: [index, lat, lng, label],
+# or null for an item left out. A label is null when the marker shows none.
+markers:
+  - item: {lat: 37.97, lng: 23.72, label: Acropolis}
+    marker: [0, 37.97, 23.72, Acropolis]
+  - item: {lat: "37.97", lng: " -122.4 ", label: 7}
+    marker: [0, 37.97, -122.4, "7"]
+  - item: {lat: 90, lng: -180}
+    marker: [0, 90, -180, null]
+  - item: {lat: 1, lng: 2, label: [a]}
+    marker: [0, 1, 2, null]
+  - item: {lat: 1, lng: 2, label: true}
+    marker: [0, 1, 2, null]
+  - item: {lat: 90.5, lng: 0}
+    marker: null
+  - item: {lat: 0, lng: 180.1}
+    marker: null
+  - item: {lat: 1}
+    marker: null
+  - item: [1, 2]
+    marker: null
+  - item: "37.97,23.72"
+    marker: null
+  - item: null
+    marker: null
+# Coordinates as written, and the number each is, or null for one refused.
+coordinates:
+  - [12, 12]
+  - [-0.5, -0.5]
+  - ["37.5", 37.5]
+  - [" 37.5 ", 37.5]
+  - ["+1", 1]
+  - ["-0.5e1", -5]
+  - [".5", 0.5]
+  - ["5.", 5]
+  - ["1E2", 100]
+  - [10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, null]
+  - ["0x10", null]
+  - ["1_000", null]
+  - ["١", null]
+  - ["\u00851\u0085", null]
+  - ["\t1", null]
+  - ["", null]
+  - [" ", null]
+  - [".", null]
+  - ["1e", null]
+  - ["1 2", null]
+  - ["Infinity", null]
+  - ["NaN", null]
+  - [true, null]
+  - [null, null]
+  - [[1], null]
+# A click's coordinate and what it is written as: 6 decimals, a tie away
+# from zero, -0 as 0.
+rounding:
+  - [37.97, 37.97]
+  - [37.1234567, 37.123457]
+  - [-122.4194155, -122.419415]
+  - [0.0078125, 0.007813]
+  - [-0.0078125, -0.007813]
+  - [-0.0000001, 0]
+  - [0, 0]

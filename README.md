@@ -63,6 +63,12 @@ A function the app is not granted is not defined.
 - **Charts.** A `Chart` draws a list in the data model as a line, bar, area,
   scatter or pie chart, so a handler that appends to the list adds a point:
   `{"component": "Chart", "kind": "line", "data": {"@path": "/points"}, "x": "day", "y": ["kg"]}`.
+- **Maps.** A `Map` draws a marker per place in a list, `{"lat": ..., "lng": ..., "label": ...}`,
+  on OpenStreetMap. With `value` and `action` it takes clicks: a click on the
+  map writes `{"lat", "lng"}` and a click on a marker writes
+  `{"lat", "lng", "index"}`, then the action runs. A handler that appends a
+  place adds a marker, and one that pops `index` removes it:
+  `{"component": "Map", "data": {"@path": "/places"}, "value": {"@path": "/picked"}, "action": {"event": {"name": "pick"}}}`.
 - **A start hook.** `"hooks": {"start": ...}` is a handler run on the initial
   data whenever the app starts from it, e.g. to read its files into the data
   model.
@@ -122,6 +128,9 @@ Unknown fields are refused.
   and each redirect is checked the same way.
 - An exported page fetches from the browser, so a granted API must allow the
   page's origin (CORS). A redirect fails.
+- A Map loads its tiles from `tile.openstreetmap.org`, in the chat and in an
+  exported page, with no grant. A tile request shows OpenStreetMap the area
+  on screen.
 - The server sends no API key to a model server.
 
 ## Development

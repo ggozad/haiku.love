@@ -5,8 +5,11 @@ import { parse } from "yaml";
 import {
 	type App,
 	CATALOG_ID,
+	clicked,
+	coordinate,
 	fileName,
 	MAX_FILE_BYTES,
+	markers,
 	origin,
 	validationErrors,
 } from "./app";
@@ -477,5 +480,90 @@ describe("charts", () => {
 
 	test.each(CHARTS.schema)("refuses the chart %j", async (props) => {
 		expect(await validationErrors(pool, charted(props))).not.toEqual([]);
+	});
+});
+
+describe("maps", () => {
+	const MAPS: {
+		valid: Record<string, unknown>[];
+		refused: { props: Record<string, unknown>; error: string }[];
+		schema: Record<string, unknown>[];
+		markers: {
+			item: unknown;
+			marker: [number, number, number, string | null] | null;
+		}[];
+		coordinates: [unknown, number | null][];
+		rounding: [number, number][];
+	} = parse(readFileSync(new URL("../maps.yaml", APPS), "utf8"));
+
+	const mapped = (props: Record<string, unknown>): App => ({
+		data: { places: [], picked: null },
+		components: [
+			{ id: "root", component: "Column", children: ["map"] },
+			{ id: "map", component: "Map", ...props },
+		],
+		handlers: { pick: "def handle(state, event):\n    return state\n" },
+	});
+
+	test.each(MAPS.valid)("takes the map %j", async (props) => {
+		expect(await validationErrors(pool, mapped(props))).toEqual([]);
+	});
+
+	test.each(MAPS.refused)(
+		"refuses the map $props with our error",
+		async ({ props, error }) => {
+			expect(await validationErrors(pool, mapped(props))).toEqual([
+				`component 'map': ${error}`,
+			]);
+		},
+	);
+
+	test.each(MAPS.schema)("refuses the map %j", async (props) => {
+		expect(await validationErrors(pool, mapped(props))).not.toEqual([]);
+	});
+
+	test.each(MAPS.markers)("finds the marker of $item", ({ item, marker }) => {
+		expect(markers([item])).toEqual(
+			marker === null
+				? []
+				: [
+						{
+							index: marker[0],
+							lat: marker[1],
+							lng: marker[2],
+							label: marker[3] ?? undefined,
+						},
+					],
+		);
+	});
+
+	test("counts the items left out in a marker's index", () => {
+		const places = [
+			{ lat: 1, lng: 2 },
+			{ lat: 100, lng: 0 },
+			"x",
+			{ lat: 3, lng: 4 },
+		];
+
+		expect(markers(places).map(({ index }) => index)).toEqual([0, 3]);
+	});
+
+	test("finds no markers in anything but a list", () => {
+		expect(markers({ lat: 1, lng: 2 })).toEqual([]);
+		expect(markers(null)).toEqual([]);
+	});
+
+	test.each(MAPS.coordinates)(
+		"reads the coordinate %j as %j",
+		(written, number) => {
+			expect(coordinate(written)).toBe(number);
+		},
+	);
+
+	test.each(MAPS.rounding)("writes a click at %j as %j", (value, written) => {
+		const at = clicked(value, value);
+
+		expect(at).toEqual({ lat: written, lng: written });
+		expect(Object.is(at.lat, -0)).toBe(false);
 	});
 });

@@ -13,7 +13,10 @@ from haiku.love.app import (
     App,
     Grants,
     beyond,
+    clicked,
+    coordinate,
     file_name,
+    markers,
     origin,
     validation_errors,
     without_validators,
@@ -661,3 +664,73 @@ async def test_an_app_refuses_a_chart_of_the_wrong_shape(
 
 def test_the_catalog_has_the_chart():
     assert "Chart" in CATALOG.components
+
+
+MAPS = yaml.safe_load((Path(__file__).parent / "maps.yaml").read_text())
+
+
+def mapped(props: dict[str, Any]) -> App:
+    return App(
+        data={"places": [], "picked": None},
+        components=[
+            {"id": "root", "component": "Column", "children": ["map"]},
+            {"id": "map", "component": "Map", **props},
+        ],
+        handlers={"pick": "def handle(state, event):\n    return state\n"},
+    )
+
+
+@pytest.mark.parametrize("props", MAPS["valid"])
+async def test_an_app_takes_a_map(pool: AsyncMonty, props: dict[str, Any]):
+    assert await validation_errors(pool, mapped(props)) == []
+
+
+@pytest.mark.parametrize(
+    ("props", "error"), [(c["props"], c["error"]) for c in MAPS["refused"]]
+)
+async def test_an_app_refuses_a_map_with_our_error(
+    pool: AsyncMonty, props: dict[str, Any], error: str
+):
+    assert await validation_errors(pool, mapped(props)) == [f"component 'map': {error}"]
+
+
+@pytest.mark.parametrize("props", MAPS["schema"])
+async def test_an_app_refuses_a_map_of_the_wrong_shape(
+    pool: AsyncMonty, props: dict[str, Any]
+):
+    assert await validation_errors(pool, mapped(props)) != []
+
+
+def test_the_catalog_has_the_map():
+    assert "Map" in CATALOG.components
+
+
+@pytest.mark.parametrize("case", MAPS["markers"])
+def test_an_item_is_a_marker_when_its_coordinates_are(case: dict[str, Any]):
+    expected = [] if case["marker"] is None else [tuple(case["marker"][:3])]
+
+    assert [(m.index, m.lat, m.lng) for m in markers([case["item"]])] == expected
+
+
+def test_a_markers_index_counts_the_items_left_out():
+    places = [{"lat": 1, "lng": 2}, {"lat": 100, "lng": 0}, "x", {"lat": 3, "lng": 4}]
+
+    assert [(m.index, m.lat, m.lng) for m in markers(places)] == [(0, 1, 2), (3, 3, 4)]
+
+
+def test_anything_but_a_list_has_no_markers():
+    assert markers({"lat": 1, "lng": 2}) == []
+    assert markers(None) == []
+
+
+@pytest.mark.parametrize(("written", "number"), MAPS["coordinates"])
+def test_a_coordinate_is_a_number_or_a_plain_decimal(written: Any, number: Any):
+    assert coordinate(written) == number
+
+
+@pytest.mark.parametrize(("value", "written"), MAPS["rounding"])
+def test_a_click_is_rounded_to_six_decimals(value: float, written: float):
+    lat, lng = clicked(value, value)
+
+    assert (lat, lng) == (written, written)
+    assert str(lat) != "-0.0"

@@ -29,7 +29,7 @@ files the app is granted.
 | Field | Meaning |
 | --- | --- |
 | `data` | The initial data model, a JSON object. |
-| `components` | One A2UI surface, rooted at `root`, on the basic catalog with `FileUpload`, `FileDownload` and `Chart`. |
+| `components` | One A2UI surface, rooted at `root`, on the basic catalog with `FileUpload`, `FileDownload`, `Chart` and `Map`. |
 | `handlers` | Monty source per action name. |
 | `grants` | What the app may use: `files`, `fetch` origins, `complete`. Optional. |
 | `files` | Starting files, name to text. Optional. |
@@ -113,19 +113,60 @@ an app file. Without the `files` grant every file call raises
  "data": {"@path": "/points"}, "x": "day", "y": ["kg"]}
 ```
 
+- **Map** draws a marker for each place in the list its `data` binds. A
+  place is an object whose `lat` and `lng` are coordinates within -90..90
+  and -180..180. A coordinate is a finite number, or a string matching
+  ` *[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)? *` (ASCII digits
+  and spaces only) as that number. Other items are left out. A marker's
+  `index` is its place's position in the list, counting the items left out.
+  A place's `label`, a string or a number, shows as text when its marker is
+  clicked. The view fits the markers: the world for none, the street around
+  one, all of several.
+- A Map with `value` and `action`, which come together, takes clicks. A click
+  on the map writes `{"lat": ..., "lng": ...}` to `value`'s path, rounded to
+  6 decimals with a tie away from zero and `-0` written as `0`. A click on a
+  marker writes `{"lat": ..., "lng": ..., "index": ...}` with the place's own
+  coordinates. Each click then sends the action once, its context resolved
+  after the write.
+- A Map loads its tiles from `tile.openstreetmap.org` with no grant. A tile
+  request shows the tile server the area on screen, and nothing else of the
+  app.
+
+```json
+{"id": "places", "component": "Map", "data": {"@path": "/places"},
+ "value": {"@path": "/picked"}, "action": {"event": {"name": "pick"}}}
+```
+
 ## Validation
 
 A target refuses an app before running it when its A2UI fails strict
 validation, a component is placed more than once, an action has no handler,
 a handler or hook does not load in Monty, an origin or file name is
 malformed, a file component appears without the files grant, or a chart's
-props are wrong. `validation_errors()` in `haiku/love/app.py` and
+or a map's props are wrong. `validation_errors()` in `haiku/love/app.py` and
 `validationErrors()` in `frontend/lib/app.ts` implement the same checks.
+
+## Scripts
+
+A script, an eval case's or the chat agent's, is a list of steps a target
+takes on the rendered surface:
+
+- `{"fill": "/draft", "value": "milk"}` writes the value through the input
+  bound to that path.
+- `{"press": "add", "item": 1, "within": "Modal", "disabled": false}` presses
+  a Button that sends that action. `item`, `within` and `disabled` are
+  optional.
+- `{"upload": "/file", "name": "notes.txt", "content": "..."}` stores a file
+  through the FileUpload bound to that path and sends its action.
+- `{"pick": "/picked", "lat": 37.97, "lng": 23.72}` clicks the Map bound to
+  that path at that place, rounded as a click is, and
+  `{"pick": "/picked", "index": 0}` clicks the marker of the place at that
+  index. A pick gives `lat` and `lng`, or `index`, never both.
 
 ## Conformance
 
-`tests/apps/` holds hand-written apps, each with a script of fills, presses
-and uploads, a fixture for the host functions, and the expected state and
+`tests/apps/` holds hand-written apps, each with a script of fills, presses,
+uploads and picks, a fixture for the host functions, and the expected state and
 files. `evals/reference/` holds one app per eval case in `evals/cases.yaml`,
 with its script and expected state. A target that plays every one of them to
 the expected result conforms. `frontend/lib/play.test.ts` does this for the

@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 import yaml
+from pydantic import ValidationError
 from pydantic_monty import AsyncMonty
 
 from haiku.love.app import MAX_FILE_BYTES, App
@@ -10,6 +11,7 @@ from haiku.love.host import Fixture, Host
 from haiku.love.interaction import (
     Fill,
     NotReachable,
+    Pick,
     Press,
     Rejected,
     Script,
@@ -452,3 +454,118 @@ async def test_a_press_reaches_buttons_only(pool: AsyncMonty):
     assert played.failure == NotReachable(
         step=0, message="'summarize' is sent by 1 component, not 2"
     )
+
+
+PLACES = yaml.safe_load((APPS / "places.yaml").read_text())
+
+
+async def test_a_pick_on_the_map_writes_the_rounded_place_and_runs_the_action_once(
+    pool: AsyncMonty,
+):
+    app, host = loaded(PLACES)
+
+    played = await play(
+        pool, app, [Pick(pick="/picked", lat=-0.0000001, lng=1.23456789)], host
+    )
+
+    assert played.failure is None
+    assert played.state["picked"] == {"lat": 0, "lng": 1.234568}
+    assert played.state["places"][-1] == {"lat": 0, "lng": 1.234568}
+    assert played.state["count"] == 4
+
+
+async def test_a_pick_on_a_marker_writes_its_place_and_its_index_in_the_list(
+    pool: AsyncMonty,
+):
+    app, host = loaded(PLACES)
+
+    played = await play(pool, app, [Pick(pick="/picked", index=2)], host)
+
+    assert played.failure is None
+    assert played.state["picked"] == {"lat": 38.25, "lng": 21.73, "index": 2}
+    assert [p["label"] for p in played.state["places"]] == ["Acropolis", "Lost"]
+
+
+@pytest.mark.parametrize("index", [1, 3])
+async def test_a_pick_on_an_item_that_is_not_a_marker_is_not_reachable(
+    pool: AsyncMonty, index: int
+):
+    app, host = loaded(PLACES)
+
+    played = await play(pool, app, [Pick(pick="/picked", index=index)], host)
+
+    assert played.failure == NotReachable(
+        step=0, message=f"the Map bound to '/picked' has no marker at index {index}"
+    )
+
+
+async def test_a_pick_without_a_map_bound_there_is_not_reachable(pool: AsyncMonty):
+    app, host = loaded(PLACES)
+
+    played = await play(pool, app, [Pick(pick="/other", lat=1, lng=2)], host)
+
+    assert played.failure == NotReachable(step=0, message="no Map is bound to '/other'")
+
+
+async def test_a_pick_reaches_a_map_bound_relative_to_a_list_item(pool: AsyncMonty):
+    case = {**PLACES, "app": {**PLACES["app"]}}
+    case["app"]["data"] = {
+        "trips": [
+            {"places": [], "picked": None},
+            {"places": [{"lat": 1, "lng": 2}], "picked": None},
+        ]
+    }
+    case["app"]["components"] = [
+        {
+            "id": "root",
+            "component": "List",
+            "children": {"path": "/trips", "componentId": "map"},
+        },
+        {
+            "id": "map",
+            "component": "Map",
+            "data": {"@path": "places"},
+            "value": {"@path": "picked"},
+            "action": {
+                "event": {"name": "pick", "context": {"at": {"@path": "picked"}}}
+            },
+        },
+    ]
+    case["app"]["handlers"] = {
+        "pick": "def handle(state, event):\n    return {**state, 'last': event['at']}\n"
+    }
+    app, host = loaded(case)
+
+    played = await play(pool, app, [Pick(pick="/trips/1/picked", index=0)], host)
+
+    assert played.failure is None
+    assert played.state["trips"][1]["picked"] == {"lat": 1, "lng": 2, "index": 0}
+    assert played.state["last"] == {"lat": 1, "lng": 2, "index": 0}
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"pick": "/p", "lat": 1, "lng": 2, "index": 0},
+        {"pick": "/p"},
+        {"pick": "/p", "lat": 1},
+        {"pick": "/p", "lng": 1, "index": 0},
+        {"pick": "/p", "index": -1},
+        {"pick": "/p", "index": 1.5},
+        {"pick": "/p", "index": True},
+        {"pick": "/p", "index": "1"},
+        {"pick": "/p", "lat": 90.1, "lng": 0},
+        {"pick": "/p", "lat": 0, "lng": -180.1},
+        {"pick": "/p", "lat": float("nan"), "lng": 0},
+        {"pick": "/p", "lat": "1", "lng": 0},
+    ],
+)
+def test_a_pick_gives_lat_and_lng_in_range_or_an_index(step: dict[str, Any]):
+    with pytest.raises(ValidationError):
+        Script.validate_python([step])
+
+
+def test_a_pick_takes_integer_coordinates():
+    assert Script.validate_python([{"pick": "/p", "lat": 90, "lng": -180}]) == [
+        Pick(pick="/p", lat=90, lng=-180)
+    ]
