@@ -618,18 +618,18 @@ describe("ChatPage", () => {
 
 	test("leaves steps unanswered when the user stops the reply before the preview opens", async () => {
 		backend.add({ state: { app: { data: {} }, app_id: "a1" } });
-		backend.runs.push({
-			before: [steps("a1", ["increment"], 0.3)],
-			gate: gate().promise,
-		});
 		page();
 		await ready();
+		backend.runs.push({
+			before: [steps("a1", ["increment"], 1)],
+			gate: gate().promise,
+		});
 
 		send("Try it.");
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		fireEvent.click(screen.getByLabelText("Stop"));
 
-		await new Promise((resolve) => setTimeout(resolve, 400));
+		await new Promise((resolve) => setTimeout(resolve, 1_200));
 		expect(backend.answers).toEqual([]);
 	});
 
