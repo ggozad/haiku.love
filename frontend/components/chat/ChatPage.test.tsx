@@ -594,6 +594,7 @@ describe("ChatPage", () => {
 			states: [],
 			failure: "another app is on screen",
 		});
+		await screen.findByTestId("surface");
 		expect(count()).toBe(0);
 	});
 
