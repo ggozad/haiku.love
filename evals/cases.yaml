@@ -350,6 +350,54 @@
     components:
       - {component: Chart, kind: pie, data: /totals, x: category, y: [total]}
 
+- id: pins
+  tier: maps
+  description: >-
+    Pins on a map. A map draws the places in /places, which starts as [], and
+    writes each click to /picked, starting null, then sends `pick`. A click
+    on the map appends an object with that click's `lat` and `lng` to
+    /places. A click on a marker removes the place at the clicked index.
+    /count holds the number of places, starting 0, and a text shows it.
+  script:
+    - {pick: /picked, lat: 37.97, lng: 23.72}
+    - {pick: /picked, lat: 40.64, lng: 22.94}
+    - {pick: /picked, lat: 38.25, lng: 21.73}
+    - {pick: /picked, index: 1}
+  expect:
+    state:
+      /places: [{lat: 37.97, lng: 23.72}, {lat: 38.25, lng: 21.73}]
+      /count: 2
+    components:
+      - {component: Map, data: /places, value: /picked}
+      - {component: Text, text: /count}
+
+- id: trip
+  tier: maps
+  description: >-
+    Plans a trip. A text field is bound to /name, starting empty. A button
+    sends `find`, which fetches https://geo.example/search?q=<name>, whose
+    body is JSON such as {"lat": 37.97, "lng": 23.72}, appends an object with
+    `label` (the name), `lat` and `lng` to /stops, which starts as [], and
+    clears /name. A map draws /stops, each stop labelled by its name.
+  grants: {fetch: ["https://geo.example"]}
+  fixture:
+    responses:
+      "https://geo.example/search?q=Athens": '{"lat": 37.97, "lng": 23.72}'
+      "https://geo.example/search?q=Patras": '{"lat": 38.25, "lng": 21.73}'
+  script:
+    - {fill: /name, value: Athens}
+    - {press: find}
+    - {fill: /name, value: Patras}
+    - {press: find}
+  expect:
+    state:
+      /stops:
+        - {label: Athens, lat: 37.97, lng: 23.72}
+        - {label: Patras, lat: 38.25, lng: 21.73}
+      /name: ""
+    components:
+      - {component: Map, data: /stops}
+
 - id: signup
   tier: complex
   description: >-

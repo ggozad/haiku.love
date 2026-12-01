@@ -280,6 +280,12 @@ def test_both_prompts_say_a_chart_draws_its_bound_list():
         assert "A Chart draws the list its data is bound to" in instructions
 
 
+def test_both_prompts_say_how_a_maps_clicks_reach_a_handler():
+    for instructions in (INSTRUCTIONS, EXPRESS_INSTRUCTIONS):
+        assert "A Map draws a marker for each place" in instructions
+        assert '"index" in event["at"]' in instructions
+
+
 def test_both_prompts_say_a_modal_shows_its_trigger_in_its_own_place():
     for instructions in (INSTRUCTIONS, EXPRESS_INSTRUCTIONS):
         assert "A Modal shows its trigger where the Modal is placed" in instructions

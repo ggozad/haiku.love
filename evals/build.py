@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
+from a2ui.core.exceptions import A2uiError
+from a2ui.core.expressions.expression_parser import ExpressionParser
 from a2ui.core.resolution import MissingDataBindingWarning
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict
@@ -249,14 +251,29 @@ def score(case: BuildCase, result: Outcome) -> dict[str, bool]:
 
 
 def shows(expected: list[dict[str, Any]], components: list[dict[str, Any]]) -> bool:
-    """Whether each expected component is among `components`: its type and each prop equal, or bound to the path given."""
+    """Whether each expected component is among `components`: its type and each prop equal, a prop given as a /path showing that path, bound to it or in a formatString."""
+
+    def shown(prop: Any, path: Any) -> bool:
+        if is_binding(prop):
+            return prop["@path"] == path
+        if not isinstance(prop, dict) or prop.get("@call") != "formatString":
+            return False
+        args = prop.get("args")
+        if not isinstance(args, dict):
+            return False
+        try:
+            parts = ExpressionParser().parse(str(args.get("value")))
+        except A2uiError:
+            return False
+        return {"path": path} in parts
 
     def matches(want: dict[str, Any], have: dict[str, Any]) -> bool:
         return all(
             key in have
             and (
-                have[key] == value
-                or (is_binding(have[key]) and have[key]["@path"] == value)
+                shown(have[key], value)
+                if isinstance(value, str) and value.startswith("/")
+                else have[key] == value
             )
             for key, value in want.items()
         )

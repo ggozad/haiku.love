@@ -45,7 +45,7 @@ haiku/                   # NO __init__.py (implicit namespace package)
     ├── network.py       # fetch_text(): a GET under the network policy (granted origins, the name resolved once and the connection made to that address, public addresses only unless fetch_allow names the host, each redirect checked the same way), text only, capped; Refused, Failed
     └── telemetry.py     # configure_logfire(): whether a token was found
 evals/
-├── cases.yaml           # the build eval's cases (tiers state, lists, host, screens, charts, complex, edits): description, an edit case's start app, the most its app may be granted, fixture, script, expected state, files, prompts and components
+├── cases.yaml           # the build eval's cases (tiers state, lists, host, screens, charts, maps, complex, edits): description, an edit case's start app, the most its app may be granted, fixture, script, expected state, files, prompts and components
 ├── reference/           # a hand-written app per case; tests/test_evals.py proves each passes its case
 ├── build.py             # the build eval: outcome(), score() (ui_valid, logic_runs, behaves), run(); `python -m evals.build`
 ├── pair.py              # two runs paired on case id: rates per score, exact McNemar on behaves; `python -m evals.pair`
@@ -259,8 +259,8 @@ uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baselin
   expected file, and the expected `prompts` when the case gives them: as many
   prompts to `complete`, the n-th holding each text of the n-th list, and
   the expected `components` when the case gives them: for each, a component
-  of that type whose props equal the ones given, a bound prop given by its
-  path). A host
+  of that type whose props equal the ones given, a prop that shows a path
+  given by that path, bound to it or as `${path}` in a formatString). A host
   call the app's grants refuse, even one the handler catches, or an app
   declaring more than the case's grants, fails `behaves`. A build that fails scores false on all three and stays in
   the denominator, with its failure kind: `invalid` (retries exhausted),

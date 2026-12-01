@@ -447,6 +447,8 @@ async def test_outcome_records_the_prompts_sent_to_the_model(pool: AsyncMonty):
         ("confirm", "notes"),
         ("recipe", "ingredients"),
         ("survey", "counts"),
+        ("pins", "places"),
+        ("trip", "stops"),
     ],
 )
 def test_a_description_quotes_the_initial_data_its_case_depends_on(
@@ -558,6 +560,26 @@ async def test_run_edits_in_the_routes_format(
     )
 
     assert to_reply(start) in str(seen[0][0].parts[-1].content)
+
+
+def test_shows_finds_a_path_shown_in_a_format_string():
+    def text(value: Any) -> list[dict[str, Any]]:
+        return [{"id": "t", "component": "Text", "text": value}]
+
+    count = [{"component": "Text", "text": "/count"}]
+    formatted = {"@call": "formatString", "args": {"value": "${/count} places"}}
+
+    assert shows(count, text(formatted))
+    assert not shows(count, text({**formatted, "args": {"value": "${/countdown}"}}))
+    assert not shows(count, text({**formatted, "args": {"value": "{/count}"}}))
+    assert not shows(count, text({**formatted, "@call": "formatNumber"}))
+    assert not shows(count, text({"@call": "formatString", "args": "${/count}"}))
+    assert not shows(count, text({"@call": "formatString"}))
+    for literal in ("\\${/count}", "\\\\${/count}", "${'${/count}'}", "${"):
+        assert not shows(count, text({**formatted, "args": {"value": literal}}))
+    spaced = {**formatted, "args": {"value": "${ /count } places"}}
+    assert shows(count, text(spaced))
+    assert not shows(count, text("/count"))
 
 
 def test_shows_finds_a_component_by_its_type_and_props():

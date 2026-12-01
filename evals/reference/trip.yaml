@@ -1,0 +1,42 @@
+data:
+  name: ''
+  stops: []
+components:
+- id: root
+  component: Column
+  children:
+  - name
+  - find
+  - map
+- id: name
+  component: TextField
+  label: Place
+  value:
+    '@path': /name
+- id: find
+  component: Button
+  child: find_label
+  action:
+    event:
+      name: find
+      context:
+        name:
+          '@path': /name
+- id: find_label
+  component: Text
+  text: Add
+- id: map
+  component: Map
+  data:
+    '@path': /stops
+handlers:
+  find: |
+    import json
+
+    def handle(state, event):
+        place = json.loads(fetch("https://geo.example/search?q=" + event["name"]))
+        stop = {"label": event["name"], "lat": place["lat"], "lng": place["lng"]}
+        return {**state, "name": "", "stops": state["stops"] + [stop]}
+grants:
+  fetch:
+  - https://geo.example

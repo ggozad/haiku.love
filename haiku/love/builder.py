@@ -79,6 +79,7 @@ def catalog_for_prompt() -> str:
 COMPONENTS = """\
 - Each component is placed in one parent. A Modal shows its trigger where the Modal is placed: put the Modal where its button goes, and never list the trigger anywhere else.
 - A Chart draws the list its data is bound to, so a handler that appends to the list adds a point. Bind `data` to the list's path, name the key of each point's x value in `x`, or a pie slice's label, and the keys of the values drawn in `y`.
+- A Map draws a marker for each place in the list its data is bound to, a place being an object with `lat`, `lng` and an optional `label`. To take clicks, give it `value`, the path a click writes, and `action`: a click on the map writes `{"lat": ..., "lng": ...}` and a click on a marker writes `{"lat": ..., "lng": ..., "index": ...}`, `index` its place's position in the list, then the action runs. Bind the action's context `at` to the same path as `value`, and tell the two clicks apart with `if "index" in event["at"]:`.
 """
 
 LOGIC = """\
