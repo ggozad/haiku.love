@@ -1,36 +1,44 @@
 # Build eval results
 
-23 cases at commit `3c16c2f`, one run per model and route, cases in file
-order, one request at a time. `behaves` is the score that counts: the app validated, every scripted
-step ran, and the final state, files and prompts hold what the case expects.
+37 cases at commit `254f2a7`, one run per model and route, cases in file
+order, one request at a time. `behaves` is the score that counts: the app
+validated, every scripted step ran, and the final state, files, prompts and
+components hold what the case expects.
 
 Each model builds by two routes. In JSON the model returns the App as JSON,
 through a tool call or native structured output. In Express it writes the
 surface in A2UI Express, with the data and handlers in tagged sections.
 
-| Run | Model | Where | Output | config_hash |
+| Run id | Model | Server | Output | config_hash |
 |---|---|---|---|---|
-| `qwen.8ad054bd` | qwen3.8:latest (27.3B Q4_K_M) | Ollama | tool | `749ec41f9cfac5e9` |
-| `qwen-express.30aef9dd` | qwen3.8:latest (27.3B Q4_K_M) | Ollama | express | `a0812481784190df` |
-| `gemma.a3139131` | gemma4:e4b (7.5B Q4_K_M) | Ollama | native | `cc37839e7b05598f` |
-| `gemma-express.81b4ed87` | gemma4:e4b (7.5B Q4_K_M) | Ollama | express | `f7046742441827e7` |
-| `glimmer-native.cba483ac` | Inferact/Muse-Glimmer-30B-NVFP4-W4A4 | vLLM | native | `c041943d158bffb1` |
-| `glimmer-express.7c17e7ca` | Inferact/Muse-Glimmer-30B-NVFP4-W4A4 | vLLM | express | `e2ea472696ed5dc6` |
+| `344f952b` | Inferact/Qwen3.8-27B-NVFP4 | vLLM | tool | `f1645e57916e8cc4` |
+| `9197ca02` | Inferact/Qwen3.8-27B-NVFP4 | vLLM | express | `c5f46e2af2e0b6f1` |
+| `50d7bf67` | thinkingmachines/Inkling-2-Mini | vLLM | tool | `b2eb40c48ec55859` |
+| `ff335894` | thinkingmachines/Inkling-2-Mini | vLLM | express | `5b3fa6161686cece` |
+| `31052bc4` | gemma4:e4b (7.5B Q4_K_M) | Ollama | native | `cc37839e7b05598f` |
+| `5356165f` | gemma4:e4b (7.5B Q4_K_M) | Ollama | express | `f7046742441827e7` |
+
+Qwen runs at temperature 0.6, top_p 0.95, top_k 20, min_p 0, presence
+penalty 1.5, reasoning effort low and 16384 max tokens. Inkling runs at the
+server's defaults with 32768 max tokens. gemma runs at Ollama's defaults.
 
 ## behaves, by tier
 
-| Tier | Qwen tool | Qwen express | gemma native | gemma express | Glimmer native | Glimmer express |
+| Tier | Qwen tool | Qwen express | Inkling tool | Inkling express | gemma native | gemma express |
 |---|---|---|---|---|---|---|
 | state (4) | 4 | 4 | 4 | 4 | 4 | 4 |
-| lists (4) | 4 | 4 | 2 | 1 | 4 | 4 |
-| host (6) | 6 | 6 | 5 | 6 | 6 | 6 |
-| screens (1) | 1 | 1 | 1 | 0 | 1 | 1 |
-| complex (8) | 8 | 8 | 4 | 1 | 8 | 8 |
-| **total (23)** | **23** | **23** | **16** | **12** | **23** | **23** |
-| **success rate** | **100%** | **100%** | **70%** | **52%** | **100%** | **100%** |
-| ui_valid | 23 | 23 | 21 | 16 | 23 | 23 |
-| retries | 4 | 4 | 25 | 49 | 2 | 0 |
-| time | 1324 s | 751 s | 190 s | 232 s | 624 s | 561 s |
+| lists (4) | 4 | 4 | 4 | 4 | 0 | 1 |
+| host (10) | 10 | 10 | 10 | 9 | 9 | 5 |
+| screens (1) | 1 | 1 | 1 | 1 | 1 | 1 |
+| charts (2) | 2 | 2 | 2 | 2 | 1 | 1 |
+| maps (2) | 2 | 2 | 1 | 2 | 1 | 1 |
+| complex (8) | 7 | 8 | 7 | 8 | 4 | 4 |
+| edits (6) | 6 | 6 | 6 | 6 | 5 | 6 |
+| **total (37)** | **36** | **37** | **35** | **36** | **25** | **23** |
+| **success rate** | **97%** | **100%** | **95%** | **97%** | **68%** | **62%** |
+| ui_valid | 37 | 37 | 35 | 37 | 34 | 32 |
+| retries | 4 | 4 | 15 | 4 | 35 | 56 |
+| time | 318 s | 236 s | 478 s | 268 s | 312 s | 280 s |
 
 ## JSON against Express
 
@@ -38,40 +46,45 @@ surface in A2UI Express, with the data and handlers in tagged sections.
 
 | Model | Express wins | JSON wins | p |
 |---|---|---|---|
-| Qwen | 0 | 0 | 1.000 |
-| gemma | 2 | 6 | 0.289 |
-| Glimmer | 0 | 0 | 1.000 |
+| Qwen | 1 | 0 | 1.000 |
+| Inkling | 2 | 1 | 1.000 |
+| gemma | 3 | 5 | 0.727 |
 
-No difference is significant at 23 cases.
+No difference is significant at 37 cases.
 
 ## Failures
 
-Only gemma fails cases.
+| Case | Qwen tool | Inkling tool | Inkling express | gemma native | gemma express |
+|---|---|---|---|---|---|
+| todo | | | | handler `TypeError: list indices must be integers or slices, not NoneType` | retries ran out |
+| shopping | | | | handler `TypeError: unsupported operand type(s) for +: 'NoneType' and 'int'` | |
+| poll | | | | handler `TypeError: '<=' not supported between instances of 'int' and 'NoneType'` | retries ran out |
+| expenses | | | | handler `TypeError: unsupported operand type(s) for +: 'int' and 'str'` | the same |
+| notes | | | handler `PermissionError` on `/files` | | retries ran out |
+| diary | | | | retries ran out | wrong state |
+| folder | | | | | wrong state |
+| summarizer | | | | | no FileUpload bound to `/file` |
+| exchange | | | | | handler fetched an origin with no fixture |
+| spending | | | | wrong state | wrong state |
+| pins | | retries ran out | | Map's props not as expected | handler `KeyError: at` |
+| signup | | | | retries ran out | |
+| cart | | | | handler `KeyError: context` | retries ran out |
+| survey | handler `TypeError: cannot use 'list' as a dict key` | retries ran out | | retries ran out | handler `TypeError: cannot use 'list' as a dict key` |
+| board | | | | `finish` disabled by its check | handler `TypeError: 'NoneType' object is not subscriptable` |
+| assistant | | | | | retries ran out |
+| expenses-category | | | | wrong state | |
 
-| Case | gemma native | gemma express |
-|---|---|---|
-| todo | handler `TypeError: 'NoneType' object is not subscriptable` | |
-| shopping | | retries ran out |
-| poll | | retries ran out |
-| expenses | handler `TypeError: unsupported operand type(s) for +=: 'int' and 'str'` | handler `KeyError: description` |
-| weather | no component sends `check` | |
-| tabs | | retries ran out |
-| signup | | retries ran out |
-| cart | retries ran out | retries ran out |
-| survey | wrong state | handler `TypeError: cannot use 'list' as a dict key` |
-| board | no `start` within a Card | no `start` within a Card |
-| confirm | retries ran out | retries ran out |
-| booking | | no input is bound to `/date` |
-| recipe | | retries ran out |
+Qwen express fails no case.
 
 ## Notes
 
 - Repeated runs of one model differ by a few cases, so one run per arm
-  separates gemma from Qwen and Glimmer and no further.
-- gemma's Express retries are mostly compile errors: expression syntax, a
-  Button without an `action`, a binding on a property that takes none, and a
-  Button `child` written as its label text in place of a component id.
-- Glimmer runs JSON with native output: with tool output it leaks its
-  tool-call envelope as text (`<|start|>assistant to=final_result...`) and
-  loses whole cases. vLLM does not constrain its native output, and it still
-  reaches the App shape.
+  separates gemma from Qwen and Inkling and no further.
+- Inkling's two exhausted builds over JSON are malformed JSON in the tool
+  call, on the two longest apps (`pins`, `survey`).
+- gemma's Express retries are mostly expression syntax errors in the
+  surface. Its JSON retries are components missing from the tree or
+  unreachable from `root`, and helper functions a hook calls without
+  defining.
+- `survey` fails on Qwen and gemma alike: the handler keys a dict by the
+  list of ticked options.
