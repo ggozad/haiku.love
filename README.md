@@ -1,81 +1,140 @@
 # haiku.love
 
-An open-source app builder that runs on small, open-weight models. Describe
-an app in chat, an agent builds it, and it opens beside the conversation.
-Change it by asking, then export it as a static web page.
+haiku.love builds small web apps from a conversation. You describe an app in
+a chat, a model builds it, and the app runs in a pane beside the chat. You try
+it, ask for changes, and export it as a static web page once it does what you
+want.
 
-An app is an [A2UI](https://a2ui.org) surface, Python handlers that run in
-the [Monty](https://github.com/pydantic/monty) sandbox, and the files and
-host functions it is granted. Apps run in the browser on Monty's WebAssembly
-build. The server runs the agents. The full definition is in
-[docs/app-contract.md](docs/app-contract.md).
+It is made for open-weight models that you run yourself, not for a frontier
+model behind a paid API. The main target is Qwen3.8 27B. `gemma4:e4b`, small
+enough for a laptop, builds the simpler apps. Any model served over an
+OpenAI-compatible API, by Ollama or vLLM for example, can be configured.
+
+## What an app is
+
+The apps are small tools: a todo list, a weight log with a chart, a signup
+form that checks its fields, a page that looks the weather up on a web API, a
+map you drop pins on. Each app has three parts.
+
+- **Data.** One JSON object holds the app's state, for example
+  `{"items": [], "draft": ""}`.
+- **A screen.** The components (text, inputs, buttons, lists, tabs, charts,
+  maps) are written in [A2UI](https://a2ui.org), a format for user interfaces
+  that a model generates. A component can show a value from the data, and an
+  input writes to it: a text field bound to `/draft` keeps `draft` equal to
+  what the user types.
+- **Handlers.** Each button sends an action, and the action's handler is a
+  Python function. It gets the data and the values the button sends, and
+  returns the new data. The screen then shows the new data.
+
+```python
+def handle(state, event):
+    return {**state, "items": state["items"] + [event["text"]], "draft": ""}
+```
+
+Handlers run in [Monty](https://github.com/pydantic/monty), a sandboxed Python
+interpreter. Its WebAssembly build runs them in the browser, so an app needs
+no server once it is built. A handler can compute and nothing more. It has no
+network, no disk and no access to the page.
+
+### Permissions
+
+An app that needs more than computation asks for it. The builder adds a
+permission when the request calls for one, and each permission adds a
+function or a directory to the app's handlers.
+
+| Permission | What the handlers get |
+| --- | --- |
+| Files | A directory, `/files`, read and written with `pathlib` or `open()`. The file upload and download components need it. |
+| Fetch | `fetch(url)`, which returns the text at a URL on one of the app's listed sites, such as `https://api.open-meteo.com`. |
+| Complete | `complete(prompt)`, which sends a prompt to a model and returns its reply. |
+
+A handler that calls a function without its permission fails with
+`NameError`, since the function does not exist there. In the app's JSON the
+permissions are its `grants`:
+`{"files": true, "fetch": ["https://api.open-meteo.com"], "complete": true}`.
+
+### Components
+
+Apps use the A2UI basic catalog: Text, Image, Icon, Video, AudioPlayer, Row,
+Column, List, Card, Tabs, Modal, Divider, Button, TextField, CheckBox,
+ChoicePicker, Slider and DateTimeInput. haiku.love adds four.
+
+- **Chart** draws a list from the data as a line, bar, area, scatter or pie
+  chart. A handler that appends to the list adds a point.
+- **Map** shows a list of places as markers on OpenStreetMap. It can also
+  take clicks: a click on the map or on a marker sends its place to a
+  handler, which can add a marker or remove one.
+- **FileUpload** stores a text file the user picks in `/files` and sends an
+  action. The handler reads the file from there.
+- **FileDownload** saves a file from `/files` to the user's computer.
+
+An app can also have a start handler, which runs on the initial data each
+time the app starts, for example to load its files into the data.
+
+[docs/app-contract.md](docs/app-contract.md) specifies all of this exactly.
 
 ## Quick start
 
-The models are in `haiku.love.yaml`: point one at an OpenAI-compatible
-server (vLLM, Ollama) and name it in `HAIKU_LOVE_MODEL`, `qwen` by default.
-The defaults expect Ollama on this machine with `qwen3.8` and `gemma4:e4b`
-pulled. Inside the container `localhost` is the container itself, so for
-Compose change their `base_url` to `http://host.docker.internal:11434/v1`.
+You need Docker and a model server. The default configuration,
+`haiku.love.yaml`, expects Ollama on this machine with `qwen3.8` and
+`gemma4:e4b` pulled.
+
+```bash
+ollama pull qwen3.8
+ollama pull gemma4:e4b
+```
+
+Inside a container `localhost` is the container itself. Change each model's
+`base_url` in `haiku.love.yaml` from `http://localhost:11434/v1` to
+`http://host.docker.internal:11434/v1`, then start it:
 
 ```bash
 docker compose up --build
 ```
 
-The chat is at `http://127.0.0.1:30904/`. Ask for "a tracker for my weight
-with a chart of the last entries", answer the agent's questions, and use the
-app in the preview.
+Open `http://127.0.0.1:30904/` and ask for "a tracker for my weight with a
+chart of the last entries".
 
 ## Using it
 
-- **Sessions.** A session holds one app and its conversation. The session
-  menu starts, switches, renames and deletes sessions, and downloads a
-  session's app as JSON.
-- **Changes.** Ask for a change in the same session and the changed app
-  replaces the current one, with its own initial data. The app's files stay
-  through every change and go with a start-over.
-- **The agent sees the app.** Each message shows the agent the app's outline,
-  its data in your preview and the buttons you pressed. It can also use the
-  app itself: it fills inputs and presses buttons in your preview, which is
-  locked meanwhile, and reads the data after each step.
-- **Reset** starts the preview over from the app's initial data.
-- **Export as a web page** saves `app.zip`, through the save dialog in Chrome
-  and Edge. The zip is a static site that runs the app with no backend.
-  Serve the folder with any static server, e.g. `python -m http.server`.
-  Browsers do not load Monty's workers from `file://`. The page keeps the
-  app's data and files in `localStorage` under its path and resumes from
-  them on load. Reset clears them. An app granted `complete` cannot be
-  exported.
+1. **Describe the app.** The agent may ask a question or two, then builds it.
+   An app that fails validation goes back to the model with its errors, so a
+   build can take a few rounds. The app opens in the pane on the right.
+2. **Use it.** The app works as it will once exported. Reset starts it over
+   from its initial data. When a handler fails, its error shows under the
+   app.
+3. **Ask for changes.** "Add a delete button to each item" rebuilds the app
+   from the current one. The changed app starts from its own initial data,
+   and its files stay. Asking to start over makes a new app with no files.
+4. **Talk about what you see.** With each message the agent gets the app's
+   layout, the data in your pane and the buttons you pressed, so "why is the
+   total wrong?" is a fair question. The agent can also use the app: it fills
+   inputs, presses buttons, uploads files and clicks the map in your pane,
+   and reads the data after each step. The pane is locked while it does.
+5. **Keep sessions.** A session holds one app and its conversation. The
+   session menu starts, switches, renames and deletes sessions, and downloads
+   a session's app as JSON.
 
-## What an app can do
+## Exporting
 
-An app declares its grants: `{"files": true, "fetch": ["https://api.example.com"], "complete": true}`.
-A function the app is not granted is not defined.
+**Export as a web page** saves `app.zip`, a static site that runs the app in
+the browser with no backend. Chrome and Edge show a save dialog. Other
+browsers save it to the downloads folder.
 
-- **Files.** An app granted files has one directory, `/files`, and its
-  handlers use `pathlib` and `open()`:
-  `Path("/files/notes.txt").read_text()`, `open("/files/log.txt", "a")`.
-  It may carry starting files. A `FileUpload` takes a UTF-8 text file of at
-  most 64 KiB from the user, and a `FileDownload` gives one back.
-- **Fetch.** `fetch(url)` is a GET from one of the app's granted origins, and
-  returns text of at most 1 MiB.
-- **Complete.** `complete(prompt)` asks the model named by `app_model`.
-- **Charts.** A `Chart` draws a list in the data model as a line, bar, area,
-  scatter or pie chart, so a handler that appends to the list adds a point:
-  `{"component": "Chart", "kind": "line", "data": {"@path": "/points"}, "x": "day", "y": ["kg"]}`.
-- **Maps.** A `Map` draws a marker per place in a list, `{"lat": ..., "lng": ..., "label": ...}`,
-  on OpenStreetMap. With `value` and `action` it takes clicks: a click on the
-  map writes `{"lat", "lng"}` and a click on a marker writes
-  `{"lat", "lng", "index"}`, then the action runs. A handler that appends a
-  place adds a marker, and one that pops `index` removes it:
-  `{"component": "Map", "data": {"@path": "/places"}, "value": {"@path": "/picked"}, "action": {"event": {"name": "pick"}}}`.
-- **A start hook.** `"hooks": {"start": ...}` is a handler run on the initial
-  data whenever the app starts from it, e.g. to read its files into the data
-  model.
+Serve the unzipped folder with any static web server, for example
+`python -m http.server`. Opening `index.html` from disk does not work:
+browsers refuse to start Monty's workers from `file://`.
+
+The page saves the app's data and files in the browser's `localStorage`, and
+picks up where it left off on the next visit. Reset clears both. Fetch runs
+from the browser, so the APIs it calls must allow the page's origin (CORS).
+An app with the complete permission cannot be exported, as the page has no
+model to send prompts to.
 
 ## Configuration
 
-`haiku.love.yaml`:
+`haiku.love.yaml` names the models:
 
 ```yaml
 models:
@@ -84,16 +143,24 @@ models:
     base_url: http://localhost:11434/v1
     temperature: 0.6           # optional
     max_tokens: 16384          # optional
-    extra_body:                # optional, sent as is
+    extra_body:                # optional, sent with each request as is
       reasoning_effort: low
     output: tool               # tool (default), native or express
-app_model: qwen                # complete's model, the chat's when unset
-fetch_allow: [localhost]       # hosts fetched at addresses that are not public
+app_model: qwen                # the model for complete(), the chat's when unset
+fetch_allow: [localhost]       # hosts that fetch may reach at private addresses
 ```
 
-`haiku.love.local.yaml`, when it exists, is read instead. It is gitignored,
-for models on your own servers. So is `compose.override.yaml`, which Compose
-reads after `compose.yaml`, e.g. to mount the local file and pick a model:
+`output` is how the builder returns an app. `tool` returns it through a tool
+call, `native` as JSON constrained to the app's schema, and `express` as text
+with the screen in A2UI Express, a compact form of A2UI. Which works best
+depends on the model and its server. `evals/RESULTS.md` compares them.
+Unknown fields are refused.
+
+To keep your own servers out of the repository, put your configuration in
+`haiku.love.local.yaml`. It is gitignored and is read in place of
+`haiku.love.yaml` when it exists. Compose reads the gitignored
+`compose.override.yaml` after `compose.yaml`, so this mounts the local file and
+picks a model:
 
 ```yaml
 services:
@@ -104,34 +171,29 @@ services:
       - ./haiku.love.local.yaml:/app/haiku.love.yaml:ro
 ```
 
-`output` sets how the builder returns an app: through an output tool, as JSON
-constrained by the schema (`native`), or as text in A2UI Express (`express`).
-Unknown fields are refused.
-
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `HAIKU_LOVE_MODEL` | `qwen` | The model for the chat and the builder. |
 | `HAIKU_LOVE_SESSIONS` | `sessions.db` | The SQLite file holding the sessions. |
-| `HAIKU_LOVE_BACKEND_URL` | `http://127.0.0.1:8000` | Where the frontend reaches the backend, read on each request. |
+| `HAIKU_LOVE_BACKEND_URL` | `http://127.0.0.1:8000` | Where the frontend reaches the backend. |
 | `LOGFIRE_TOKEN` | unset | Sends traces to Logfire. Compose reads it from `.env`. |
 
 ## Security
 
-- A handler runs in Monty, with no access to the host beyond what the app is
-  granted, under time and memory limits. Each host call has its own time
-  limit: files 5 s, fetch 10 s, complete 60 s, and a handler 90 s in all.
-- In the chat, `fetch` and `complete` go through the server, and only for the
-  app the session shows. A fetch reaches only the app's granted origins, over
-  http or https, at a public address. Loopback, private, link-local, CGNAT,
+- Handlers run in Monty with only the functions their permissions add, under
+  limits of 2 s of computation and 64 MiB of memory. Each call has its own
+  time limit: a file 5 s, a fetch 10 s, a completion 60 s. A handler gets 90 s
+  in all.
+- In the chat, fetch and complete go through the backend, and only for the
+  app on screen. A fetch reaches the app's listed sites only, over http or
+  https, and only at public addresses: loopback, private, link-local, CGNAT,
   tailnet and multicast addresses are refused unless `fetch_allow` names the
-  host. The name is resolved once and the connection made to that address,
-  and each redirect is checked the same way.
-- An exported page fetches from the browser, so a granted API must allow the
-  page's origin (CORS). A redirect fails.
-- A Map loads its tiles from `tile.openstreetmap.org`, in the chat and in an
-  exported page, with no grant. A tile request shows OpenStreetMap the area
-  on screen.
-- The server sends no API key to a model server.
+  host. The backend resolves the name once, connects to that address, and
+  checks each redirect the same way.
+- An exported page fetches straight from the browser, and a redirect fails.
+- A Map loads its tiles from `tile.openstreetmap.org`, with no permission.
+  The tile requests show OpenStreetMap the area on screen.
+- The backend sends no API key to a model server.
 
 ## Development
 
@@ -149,15 +211,17 @@ pnpm run check && pnpm run typecheck   # biome, tsc
 pnpm run build                         # Next, and the export player into dist/player/
 ```
 
-The backend is Python: Pydantic AI agents over AG-UI, and `pydantic-monty` to
-check handlers. The frontend is Next.js: the chat, the A2UI renderer, and
-Monty's WebAssembly build running the app. A built app travels to the browser
-as AG-UI state, `{"app": ...}`. [AGENTS.md](AGENTS.md) maps the code.
+The backend is Python. Its chat agent talks with the user and calls a builder
+agent, both on [Pydantic AI](https://ai.pydantic.dev), and it checks each
+app's handlers in Monty before the browser gets the app. The frontend is
+Next.js. It shows the chat over [AG-UI](https://docs.ag-ui.com), renders the
+app with A2UI's React renderer and runs its handlers on Monty's WebAssembly
+build. A built app reaches the browser as AG-UI state, `{"app": ...}`.
+[AGENTS.md](AGENTS.md) maps the code.
 
-## HTTP API
+### HTTP API
 
-The backend serves these routes. The frontend forwards `/api/backend/*` to
-it.
+The frontend forwards `/api/backend/*` to these routes.
 
 | Route | Purpose |
 | --- | --- |
@@ -165,31 +229,34 @@ it.
 | `GET, POST /api/sessions` | List sessions, create one. |
 | `GET, PATCH, DELETE /api/sessions/{id}` | A session's messages and state, its title, deleting it. |
 | `GET /api/sessions/{id}/app` | The session's app as JSON. |
-| `PUT /api/sessions/{id}/live/{app_id}` | The preview's data and the user's presses. |
+| `PUT /api/sessions/{id}/live/{app_id}` | The data in the user's pane and the buttons pressed. |
 | `POST /api/sessions/{id}/steps/{command}` | The browser's answer to the agent's steps. |
 | `GET /api/sessions/{id}/files?app={app_id}` | The app's file names. |
 | `GET, PUT /api/sessions/{id}/files/{name}?app={app_id}` | Read or write one file. |
 | `POST /api/sessions/{id}/fetch` | `fetch` for the app. |
 | `POST /api/sessions/{id}/complete` | `complete` for the app. |
 
-The file, fetch and complete routes are refused unless they name the app the
-session shows and the app is granted the function. The frontend serves
-`POST /api/export`, which answers an app with `app.zip`.
+The file, fetch and complete routes refuse a request unless it names the app
+on screen and the app has the permission. The frontend serves
+`POST /api/export`, which returns `app.zip` for an app.
 
-## Evaluation
+### Evaluation
+
+The build eval measures how well a model builds apps. Each case in
+`evals/cases.yaml` describes an app, has the model build it, plays a script
+of fills, presses, uploads and map clicks on it, and checks the data that
+results. A case in the `edits` tier gives the model an existing app and asks
+for a change. Each case has a hand-written reference app in
+`evals/reference/` that passes it.
 
 ```bash
-uv run python -m evals.build --model gemma --cases counter,todo,signup   # a sample
+uv run python -m evals.build --model gemma --cases counter,todo,signup   # some cases
 uv run python -m evals.build --model gemma                              # every case
-uv run python -m evals.build --model gemma-express                      # the surface in A2UI Express
-uv run python -m evals.pair evals/results/<treated>.jsonl evals/results/<baseline>.jsonl
+uv run python -m evals.pair evals/results/<a>.jsonl evals/results/<b>.jsonl
 ```
 
-Each case in `evals/cases.yaml` describes an app, plays a script through the
-built app and checks the resulting state. A case in the `edits` tier names a
-`start` app in `evals/reference/` and describes a change to it: the builder
-gets the start app, then the change. `evals/RESULTS.md` holds the current
-runs.
+`evals.pair` compares two runs case by case. `evals/RESULTS.md` holds the
+current runs.
 
 ## License
 
