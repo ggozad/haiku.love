@@ -133,6 +133,57 @@ async def test_chat_model_sends_the_chat_one_system_message(
     assert "There is no app yet." in request["messages"][0]["content"]
 
 
+async def test_chat_model_keeps_one_leading_system_message_through_retries(
+    pool: AsyncMonty, allow_model_requests: None
+) -> None:
+    sent: list[dict[str, Any]] = []
+
+    class Server(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            sent.append(
+                json.loads(self.rfile.read(int(self.headers["content-length"])))
+            )
+            reply = {
+                "id": "c",
+                "object": "chat.completion",
+                "created": 0,
+                "model": "m",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": "No app."},
+                    }
+                ],
+            }
+            body = json.dumps(reply).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Server) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        port = server.server_address[1]
+        model = chat_model(
+            ModelConfig(model="m", base_url=f"http://127.0.0.1:{port}/v1")
+        )
+        async with builder(model, retries=1, output="express") as agent:
+            with pytest.raises(UnexpectedModelBehavior):
+                await agent.run("A counter.", deps=pool)
+        server.shutdown()
+
+    assert len(sent) == 2
+    for request in sent:
+        roles = [message["role"] for message in request["messages"]]
+        assert roles.count("system") == 1
+        assert roles[0] == "system"
+
+
 def test_chat_model_without_settings_has_none():
     model = chat_model(ModelConfig(model="m", base_url="http://localhost:1/v1"))
 

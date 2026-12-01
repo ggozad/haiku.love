@@ -167,10 +167,11 @@ def chat_model(config: ModelConfig) -> OpenAIChatModel:
         # The servers take no key. An explicit one keeps OPENAI_API_KEY from reaching them.
         provider=OpenAIProvider(base_url=config.base_url, api_key="none"),
         # vLLM answers a strict tool with a grammar that leaves optional arguments unwritten,
-        # and Qwen's chat template there refuses a second system message.
+        # and Qwen's chat template there refuses a system message after the first.
         profile=OpenAIModelProfile(
             openai_supports_strict_tool_definition=False,
             openai_chat_supports_multiple_system_messages=False,
+            supports_inline_system_prompts=False,
         ),
         settings=settings or None,
     )
